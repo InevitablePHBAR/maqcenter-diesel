@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MaqCenter Diesel — Controle de OS e Acompanhamento</title>
+  <link rel="icon" type="image/x-icon" href="build/icon.ico" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -186,6 +187,16 @@
       </p>
     </div>
   </div>
+  <script>
+    // Proteção independente: garante que a tela de carregamento nunca fique travada
+    setTimeout(function () {
+      var sp = document.getElementById('splash-screen');
+      if (sp) {
+        sp.classList.add('splash-hide');
+        setTimeout(function () { if (sp.parentNode) sp.remove(); }, 500);
+      }
+    }, 2200);
+  </script>
 
   <!-- Toast de notificações (substitui alert) -->
   <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none"></div>
@@ -658,7 +669,7 @@
   <!-- ==================== MODAL: CONFIRMAÇÃO DE EXCLUSÃO ==================== -->
   <div id="confirm-modal" class="fixed inset-0 z-[70] hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="max-w-sm w-full bg-brand-panel border border-brand-border rounded-2xl p-5 space-y-4 shadow-2xl">
-      <h3 class="text-base font-bold text-white">Remover OS do Painel?</h3>
+      <h3 id="confirm-modal-title" class="text-base font-bold text-white">Remover OS do Painel?</h3>
       <p id="confirm-modal-text" class="text-sm text-gray-400">O cadastro do cliente e o histórico completo desta OS permanecerão salvos na aba Clientes.</p>
       <div class="flex justify-end gap-2">
         <button type="button" onclick="closeConfirmModal()" class="px-4 py-2 rounded-xl bg-brand-card hover:bg-brand-border text-gray-300 text-xs font-semibold transition">
@@ -736,7 +747,7 @@
     const LOGO_STORAGE_KEY = 'maqcenter_diesel_logo_v1';
     const SB_CONFIG_KEY = 'maqcenter_diesel_sb_v1';
 
-    // Credenciais oficiais da nuvem (Supabase) e link público do GitHub Pages
+    // Credenciais oficiais da nuvem (Supabase) e link público do Portal do Cliente
     const DEFAULT_SB_URL = 'https://lylinxujokaxhcyqvpqa.supabase.co';
     const DEFAULT_SB_KEY = 'sb_publishable_D9LRr2bHg44XR2FtLa7fjw_n88GUuDk';
     const PORTAL_PUBLIC_BASE_URL = 'https://inevitablephbar.github.io/maqcenter-diesel/';
@@ -754,10 +765,12 @@
     let currentFilter = 'all';
     let currentItemTab = 'injetores';
     let pendingDeleteId = null;
+    let pendingDeleteClientKey = null;
 
     // ==================== UTILITÁRIOS ====================
     function showToast(message, type = 'success') {
       const container = document.getElementById('toast-container');
+      if (!container) return;
       const el = document.createElement('div');
       const colors = type === 'error'
         ? 'bg-red-600 text-white border-red-400'
@@ -790,7 +803,15 @@
       return String(doc || '').replace(/\D/g, '');
     }
 
-    // Máscaras automáticas de CPF/CNPJ e Telefone
+    function normalizeOSCode(val) {
+      const raw = String(val || '').trim().toUpperCase().replace(/\s+/g, '');
+      if (!raw) return '';
+      if (raw.startsWith('OS-')) return raw;
+      if (raw.startsWith('OS')) return 'OS-' + raw.slice(2).replace(/^-+/, '');
+      return 'OS-' + raw;
+    }
+
+    // Máscaras automáticas de CPF/CNPJ, Telefone e CEP
     function formatDocString(value, tipoDoc = 'CPF') {
       const digits = String(value || '').replace(/\D/g, '');
       const isCNPJ = tipoDoc === 'CNPJ' || digits.length > 11;
@@ -835,353 +856,307 @@
       input.value = formatPhoneString(input.value);
     }
 
-    // Conversão segura de valor em Reais (nunca divide por 100)
-    function parseBRL(val) {
-      if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
-      const raw = String(val || '').replace(/[^\d.,]/g, '').trim();
-      if (!raw) return 0;
-
-      // Caso tenha vírgula decimal brasileira (ex: 7.000,50 ou 7000,50)
-      if (raw.includes(',')) {
-        const cleaned = raw.replace(/\./g, '').replace(',', '.');
-        const num = parseFloat(cleaned);
-        return Number.isFinite(num) ? num : 0;
-      }
-
-      // Caso tenha ponto: se terminar com 3 dígitos (ex: 7.000 ou 12.500), trata como separador de milhar
-      if (raw.includes('.')) {
-        const parts = raw.split('.');
-        if (parts.length > 1 && parts[parts.length - 1].length === 3) {
-          const num = parseFloat(raw.replace(/\./g, ''));
-          return Number.isFinite(num) ? num : 0;
-        }
-        const num = parseFloat(raw);
-        return Number.isFinite(num) ? num : 0;
-      }
-
-      const num = parseFloat(raw);
-      return Number.isFinite(num) ? num : 0;
+    function maskCEP(input) {
+      const d = String(input.value || '').replace(/\D/g, '').slice(0, 8);
+      input.value = d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
     }
 
-    function formatBRL(value) {
-      const num = parseBRL(value);
+    async function fetchCEP(cepValue) {
+      const digits = String(cepValue || '').replace(/\D/g, '');
+      if (digits.length !== 8) return;
+      try {
+        const res = await fetch(`https://viacep.com.br/ws/${digits}/json/`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.erro) return;
+        if (data.logradouro && !document.getElementById('os-endereco').value) {
+          document.getElementById('os-endereco').value = data.logradouro;
+        }
+        if (data.bairro) document.getElementById('os-bairro').value = data.bairro;
+        if (data.localidade) document.getElementById('os-cidade').value = data.localidade;
+        if (data.uf) document.getElementById('os-uf').value = data.uf;
+      } catch (e) {
+        console.warn('CEP offline ou indisponível:', e);
+      }
+    }
+
+    function buildWhatsAppBadge(phone) {
+      const digits = String(phone || '').replace(/\D/g, '');
+      if (!digits) {
+        return '<span class="text-gray-500">Não informado</span>';
+      }
+      const waNumber = digits.length <= 11 ? '55' + digits : digits;
+      const formatted = formatPhoneString(phone) || phone;
+      return `<a href="https://wa.me/${waNumber}" target="_blank" rel="noopener noreferrer" title="Abrir conversa no WhatsApp" class="inline-flex items-center gap-1.5 text-emerald-400 hover:text-emerald-300 font-semibold transition"><svg class="w-3.5 h-3.5 shrink-0 fill-current" viewBox="0 0 24 24"><path d="M20.52 3.48A11.86 11.86 0 0012.06 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.15 1.6 5.96L0 24l6.3-1.65a11.84 11.84 0 005.76 1.47h.01c6.56 0 11.9-5.34 11.9-11.9 0-3.18-1.24-6.17-3.45-8.44zm-8.46 18.33h-.01a9.86 9.86 0 01-5.03-1.38l-.36-.21-3.74.98 1-3.65-.24-.37a9.84 9.84 0 01-1.51-5.28c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.13 1.03 7 2.9a9.82 9.82 0 012.89 7c0 5.45-4.44 9.9-9.9 9.9zm5.43-7.41c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/></svg><span>${escapeHtml(formatted)}</span></a>`;
+    }
+
+    // Conversão segura de valor em Reais (nunca divide por 100)
+    function parseBRL(val) {
+      if (typeof val === 'number') return isNaN(val) ? 0 : val;
+      const str = String(val || '').replace(/[^\d.,-]/g, '').trim();
+      if (!str) return 0;
+      if (str.includes(',')) {
+        const cleaned = str.replace(/\./g, '').replace(',', '.');
+        const num = parseFloat(cleaned);
+        return isNaN(num) ? 0 : num;
+      }
+      const dots = (str.match(/\./g) || []).length;
+      if (dots > 1) {
+        const num = parseFloat(str.replace(/\./g, ''));
+        return isNaN(num) ? 0 : num;
+      }
+      if (dots === 1) {
+        const parts = str.split('.');
+        if (parts[1].length === 3) {
+          const num = parseFloat(parts.join(''));
+          return isNaN(num) ? 0 : num;
+        }
+      }
+      const num = parseFloat(str);
+      return isNaN(num) ? 0 : num;
+    }
+
+    function formatBRL(val) {
+      const num = parseBRL(val);
       return num.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     }
 
     function formatCurrencyInput(input) {
       const num = parseBRL(input.value);
-      if (num > 0) {
-        input.value = num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      } else {
-        input.value = '';
-      }
+      input.value = num > 0 ? num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
     }
 
     function formatDateBR(isoStr) {
-      if (!isoStr) return '-';
+      if (!isoStr) return new Date().toLocaleDateString('pt-BR');
       const d = new Date(isoStr);
-      if (isNaN(d.getTime())) return '-';
+      if (isNaN(d.getTime())) return new Date().toLocaleDateString('pt-BR');
       return d.toLocaleDateString('pt-BR');
-    }
-
-    function normalizeOSCode(code) {
-      const clean = String(code || '').trim().toUpperCase();
-      if (!clean) return '';
-      return clean.startsWith('OS-') ? clean : `OS-${clean}`;
-    }
-
-    // Numeração automática por ano (vira automaticamente em 01/01)
-    function generateNextOSNumber() {
-      const year = new Date().getFullYear();
-      const prefix = `OS-${year}-`;
-      let maxSeq = 0;
-
-      const allRecords = [
-        ...orders,
-        ...clients.flatMap(c => c.historico_os || [])
-      ];
-
-      allRecords.forEach(o => {
-        const num = String(o.numero_os || '').toUpperCase();
-        if (num.startsWith(prefix)) {
-          const seqPart = parseInt(num.slice(prefix.length), 10);
-          if (!isNaN(seqPart) && seqPart > maxSeq) {
-            maxSeq = seqPart;
-          }
-        }
-      });
-
-      return `${prefix}${String(maxSeq + 1).padStart(3, '0')}`;
-    }
-
-    function buildPortalLink(numeroOS) {
-      const isOnlineHost = window.location.hostname.includes('github.io') || window.location.hostname.includes('netlify.app') || window.location.hostname.includes('vercel.app');
-      const base = isOnlineHost
-        ? window.location.href.split('?')[0].split('#')[0]
-        : PORTAL_PUBLIC_BASE_URL;
-      return `${base}?portal=1&os=${encodeURIComponent(numeroOS)}`;
-    }
-
-    // ==================== INTEGRAÇÃO SUPABASE (REST API) ====================
-    function getSupabaseConfig() {
-      try {
-        const saved = JSON.parse(localStorage.getItem(SB_CONFIG_KEY) || '{}');
-        return {
-          url: (saved.url || DEFAULT_SB_URL).replace(/\/+$/, ''),
-          key: saved.key || DEFAULT_SB_KEY
-        };
-      } catch {
-        return { url: DEFAULT_SB_URL, key: DEFAULT_SB_KEY };
-      }
-    }
-
-    function getSupabaseHeaders(extra = {}) {
-      const { key } = getSupabaseConfig();
-      return {
-        'apikey': key,
-        'Authorization': `Bearer ${key}`,
-        'Content-Type': 'application/json',
-        ...extra
-      };
     }
 
     function isPublicHostMode() {
       const host = (window.location.hostname || '').toLowerCase();
-      return host.includes('github.io') || host.includes('netlify.app') || host.includes('vercel.app');
+      return host.endsWith('.github.io') || host.endsWith('.netlify.app') || host.endsWith('.vercel.app');
     }
 
-    async function syncOrderToSupabase(os) {
-      if (!os || isPublicHostMode()) return;
-      const { url, key } = getSupabaseConfig();
-      if (!url || !key) return;
-
-      const row = {
-        id: os.id,
-        numero_os: os.numero_os,
-        cliente_nome: os.cliente_nome,
-        tipo_doc: os.tipo_doc || 'CPF',
-        documento: os.documento,
-        telefone: os.telefone || '',
-        cep: os.cep || '',
-        endereco: os.endereco || '',
-        bairro: os.bairro || '',
-        cidade: os.cidade || '',
-        uf: os.uf || '',
-        valor_orcamento: parseBRL(os.valor_orcamento),
-        status_etapa: Number(os.status_etapa || 1),
-        servico_executado: os.servico_executado || '',
-        observacoes: os.observacoes || '',
-        itens: os.itens || { injetores: [], bombas: [], outros: [], pecas_trocadas: [] },
-        updated_at: os.updated_at || new Date().toISOString()
-      };
-
-      try {
-        const resp = await fetch(`${url}/rest/v1/ordens_servico`, {
-          method: 'POST',
-          headers: getSupabaseHeaders({
-            'Prefer': 'resolution=merge-duplicates,return=minimal'
-          }),
-          body: JSON.stringify(row)
-        });
-        if (!resp.ok) {
-          const errText = await resp.text();
-          console.error('Erro ao enviar OS para o Supabase:', resp.status, errText);
-          showToast(`Erro ao sincronizar no Supabase (${resp.status}): verifique o console (F12).`, 'error');
-        } else {
-          showToast(`${os.numero_os} sincronizada na nuvem!`);
-        }
-      } catch (e) {
-        console.warn('Sem conexão com o Supabase no momento (salvo localmente):', e);
-        showToast('Sem conexão com o Supabase (salvo apenas localmente).', 'error');
-      }
-    }
-
-    async function deleteOrderFromSupabase(id) {
-      if (!id || isPublicHostMode()) return;
-      const { url, key } = getSupabaseConfig();
-      if (!url || !key) return;
-      try {
-        await fetch(`${url}/rest/v1/ordens_servico?id=eq.${encodeURIComponent(id)}`, {
-          method: 'DELETE',
-          headers: getSupabaseHeaders()
-        });
-      } catch (e) {
-        console.warn('Erro ao excluir no Supabase:', e);
-      }
-    }
-
-    async function lookupOrderInSupabase(normalizedOS, doc5) {
-      const { url, key } = getSupabaseConfig();
-      if (!url || !key) return null;
-      const resp = await fetch(
-        `${url}/rest/v1/ordens_servico?numero_os=ilike.${encodeURIComponent(normalizedOS)}&limit=5`,
-        { method: 'GET', headers: getSupabaseHeaders() }
-      );
-      if (!resp.ok) return null;
-      const rows = await resp.json();
-      if (!Array.isArray(rows)) return null;
-      return rows.find(r => getFirst5DocDigits(r.documento) === doc5) || null;
-    }
-
-    async function pullOrdersFromSupabase() {
-      if (isPublicHostMode()) return;
-      const { url, key } = getSupabaseConfig();
-      if (!url || !key) return;
-      try {
-        const resp = await fetch(
-          `${url}/rest/v1/ordens_servico?select=*&order=created_at.desc`,
-          { method: 'GET', headers: getSupabaseHeaders() }
-        );
-        if (!resp.ok) return;
-        const rows = await resp.json();
-        if (Array.isArray(rows) && rows.length > 0) {
-          orders = rows;
-          persistOrders();
-          orders.forEach(o => upsertClientFromOS(o, false));
-          persistClients();
-          renderOSList();
-          renderClientsList();
-        }
-      } catch (e) {
-        console.warn('Modo offline ativo:', e);
-      }
+    function buildPortalLink(numeroOS) {
+      const base = PORTAL_PUBLIC_BASE_URL.replace(/\/+$/, '') + '/';
+      return `${base}?portal=1&os=${encodeURIComponent(numeroOS)}`;
     }
 
     function copyTextFallback(text) {
       const ta = document.createElement('textarea');
       ta.value = text;
       ta.style.position = 'fixed';
-      ta.style.left = '-9999px';
+      ta.style.opacity = '0';
       document.body.appendChild(ta);
+      ta.focus();
       ta.select();
       try {
         document.execCommand('copy');
-        showToast('Copiado com sucesso!');
-      } catch {
-        showToast('Não foi possível copiar automaticamente.', 'error');
+      } catch (e) {
+        console.warn('Falha ao copiar:', e);
       }
       document.body.removeChild(ta);
     }
 
-    // ==================== DADOS E ARMAZENAMENTO ====================
-    function getSeedData() {
-      const year = new Date().getFullYear();
-      return [
-        {
-          id: 'seed-1',
-          numero_os: `OS-${year}-001`,
-          cliente_nome: 'Transportadora Minas Forte Ltda',
-          tipo_doc: 'CNPJ',
-          documento: '45.678.901/0001-23',
-          telefone: '(31) 98888-1122',
-          cep: '36415-000',
-          endereco: 'Av. JK, 1450',
-          bairro: 'Centro',
-          cidade: 'Congonhas',
-          uf: 'MG',
-          valor_orcamento: 4850,
-          status_etapa: 3,
-          observacoes: 'Jogo de 4 injetores Common Rail com retorno elevado.',
-          created_at: new Date().toISOString(),
-          itens: {
-            injetores: [
-              { nome: 'Injetor Bosch CRI2', codigo: '0445110376', qtd: 4, obs: 'Troca de reparo e calibração' }
-            ],
-            bombas: [],
-            outros: [
-              { nome: 'Kit vedação rail', codigo: 'KIT-CR-04', qtd: 1, obs: 'Anéis e arruelas' }
-            ]
-          }
-        },
-        {
-          id: 'seed-2',
-          numero_os: `OS-${year}-002`,
-          cliente_nome: 'João Carlos Ferreira',
-          tipo_doc: 'CPF',
-          documento: '123.456.789-00',
-          telefone: '(31) 99777-3344',
-          cep: '36400-000',
-          endereco: 'Rua das Flores, 210',
-          bairro: 'Matriz',
-          cidade: 'Conselheiro Lafaiete',
-          uf: 'MG',
-          valor_orcamento: 7000,
-          status_etapa: 5,
-          observacoes: 'Bomba CP3 revisada em bancada e pronta para entrega.',
-          created_at: new Date().toISOString(),
-          itens: {
-            injetores: [],
-            bombas: [
-              { nome: 'Bomba de Alta Bosch CP3', codigo: '0445020045', qtd: 1, obs: 'Revisão completa + teste em bancada' }
-            ],
-            outros: []
-          }
-        }
-      ];
+    // ==================== SUPABASE (SINCRONIZAÇÃO ONLINE) ====================
+    function getSupabaseConfig() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SB_CONFIG_KEY) || '{}');
+        return {
+          url: (saved.url || DEFAULT_SB_URL || '').replace(/\/+$/, ''),
+          key: saved.key || DEFAULT_SB_KEY || ''
+        };
+      } catch {
+        return { url: DEFAULT_SB_URL, key: DEFAULT_SB_KEY };
+      }
     }
 
-    function loadOrders() {
+    function openSupabaseModal() {
+      const cfg = getSupabaseConfig();
+      document.getElementById('sb-url').value = cfg.url;
+      document.getElementById('sb-key').value = cfg.key;
+      document.getElementById('supabase-modal').classList.remove('hidden');
+    }
+
+    function closeSupabaseModal() {
+      document.getElementById('supabase-modal').classList.add('hidden');
+    }
+
+    function saveSupabaseConfig() {
+      const url = document.getElementById('sb-url').value.trim().replace(/\/+$/, '');
+      const key = document.getElementById('sb-key').value.trim();
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) {
-            orders = parsed;
-            return;
-          }
+        localStorage.setItem(SB_CONFIG_KEY, JSON.stringify({ url, key }));
+        showToast('Credenciais do Supabase salvas!');
+        closeSupabaseModal();
+      } catch {
+        showToast('Não foi possível salvar as credenciais.', 'error');
+      }
+    }
+
+    function copySupabaseSQL() {
+      const code = document.getElementById('supabase-sql-code')?.textContent || '';
+      copyTextFallback(code);
+      showToast('SQL copiado para a área de transferência!');
+    }
+
+    async function syncOrderToSupabase(os) {
+      const cfg = getSupabaseConfig();
+      if (!cfg.url || !cfg.key) return;
+      try {
+        const payload = {
+          id: os.id,
+          numero_os: os.numero_os,
+          cliente_nome: os.cliente_nome,
+          tipo_doc: os.tipo_doc || 'CPF',
+          documento: os.documento,
+          telefone: os.telefone || '',
+          cep: os.cep || '',
+          endereco: os.endereco || '',
+          bairro: os.bairro || '',
+          cidade: os.cidade || '',
+          uf: os.uf || '',
+          valor_orcamento: parseBRL(os.valor_orcamento),
+          status_etapa: Number(os.status_etapa || 1),
+          servico_executado: os.servico_executado || '',
+          observacoes: os.observacoes || '',
+          itens: os.itens || { injetores: [], bombas: [], outros: [], pecas_trocadas: [] },
+          created_at: os.created_at || new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        };
+
+        const res = await fetch(`${cfg.url}/rest/v1/ordens_servico?on_conflict=id`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'apikey': cfg.key,
+            'Authorization': `Bearer ${cfg.key}`,
+            'Prefer': 'resolution=merge-duplicates'
+          },
+          body: JSON.stringify(payload)
+        });
+
+        if (!res.ok) {
+          console.warn('Supabase sync falhou:', res.status);
         }
       } catch (e) {
-        console.error('Erro ao carregar localStorage:', e);
+        console.warn('Modo offline — OS salva localmente:', e);
       }
-      orders = getSeedData();
-      persistOrders();
     }
 
+    async function deleteOrderFromSupabase(id) {
+      const cfg = getSupabaseConfig();
+      if (!cfg.url || !cfg.key) return;
+      try {
+        await fetch(`${cfg.url}/rest/v1/ordens_servico?id=eq.${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          headers: {
+            'apikey': cfg.key,
+            'Authorization': `Bearer ${cfg.key}`
+          }
+        });
+      } catch (e) {
+        console.warn('Offline ao remover do Supabase:', e);
+      }
+    }
+
+    async function loadOrdersFromSupabase() {
+      const cfg = getSupabaseConfig();
+      if (!cfg.url || !cfg.key) return;
+      try {
+        const res = await fetch(`${cfg.url}/rest/v1/ordens_servico?select=*&order=created_at.desc`, {
+          headers: {
+            'apikey': cfg.key,
+            'Authorization': `Bearer ${cfg.key}`
+          }
+        });
+        if (!res.ok) return;
+        const remote = await res.json();
+        if (!Array.isArray(remote) || remote.length === 0) return;
+
+        const map = new Map();
+        orders.forEach(o => map.set(o.id, o));
+        remote.forEach(r => {
+          const existing = map.get(r.id);
+          if (!existing || new Date(r.updated_at || 0) >= new Date(existing.updated_at || 0)) {
+            map.set(r.id, r);
+          }
+        });
+        orders = Array.from(map.values()).sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+        orders.forEach(o => upsertClientFromOS(o, false));
+        persistOrders();
+        persistClients();
+        renderOSList();
+        renderClientsList();
+      } catch (e) {
+        console.warn('Iniciando em modo offline:', e);
+      }
+    }
+
+    async function lookupOrderInSupabase(osCode, doc5) {
+      const cfg = getSupabaseConfig();
+      if (!cfg.url || !cfg.key) return null;
+      const res = await fetch(`${cfg.url}/rest/v1/ordens_servico?numero_os=ilike.${encodeURIComponent(osCode)}&select=*`, {
+        headers: {
+          'apikey': cfg.key,
+          'Authorization': `Bearer ${cfg.key}`
+        }
+      });
+      if (!res.ok) return null;
+      const list = await res.json();
+      if (!Array.isArray(list) || list.length === 0) return null;
+      return list.find(o => getFirst5DocDigits(o.documento) === doc5) || null;
+    }
+
+    // ==================== PERSISTÊNCIA LOCAL E CLIENTES ====================
     function persistOrders() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
       } catch (e) {
-        console.error('Erro ao salvar localStorage:', e);
+        console.warn('Erro ao salvar OS localmente:', e);
       }
-    }
-
-    // ==================== BASE PERMANENTE DE CLIENTES ====================
-    function loadClients() {
-      try {
-        const raw = localStorage.getItem(CLIENTES_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) {
-            clients = parsed;
-          }
-        }
-      } catch (e) {
-        console.error('Erro ao carregar clientes:', e);
-        clients = [];
-      }
-      // Garante que todas as OS atuais estejam refletidas na base permanente
-      orders.forEach(o => upsertClientFromOS(o, false));
-      persistClients();
     }
 
     function persistClients() {
       try {
         localStorage.setItem(CLIENTES_STORAGE_KEY, JSON.stringify(clients));
       } catch (e) {
-        console.error('Erro ao salvar clientes:', e);
+        console.warn('Erro ao salvar Clientes localmente:', e);
       }
+    }
+
+    function loadLocalData() {
+      try {
+        const rawOrders = localStorage.getItem(STORAGE_KEY);
+        orders = rawOrders ? JSON.parse(rawOrders) : [];
+        if (!Array.isArray(orders)) orders = [];
+      } catch {
+        orders = [];
+      }
+
+      try {
+        const rawClients = localStorage.getItem(CLIENTES_STORAGE_KEY);
+        clients = rawClients ? JSON.parse(rawClients) : [];
+        if (!Array.isArray(clients)) clients = [];
+      } catch {
+        clients = [];
+      }
+
+      orders.forEach(o => upsertClientFromOS(o, false));
+      persistClients();
     }
 
     function upsertClientFromOS(os, isArchived = false) {
       if (!os) return;
-      const key = getDocKey(os.documento) || String(os.cliente_nome || '').trim().toLowerCase();
-      if (!key) return;
+      const docKey = getDocKey(os.documento) || ('nome_' + String(os.cliente_nome || '').trim().toLowerCase());
+      if (!docKey) return;
 
-      let client = clients.find(c => c.key === key);
+      let client = clients.find(c => c.key === docKey);
       if (!client) {
         client = {
-          key,
-          cliente_nome: os.cliente_nome || '',
+          key: docKey,
+          cliente_nome: os.cliente_nome || 'Cliente',
           tipo_doc: os.tipo_doc || 'CPF',
           documento: os.documento || '',
           telefone: os.telefone || '',
@@ -1190,7 +1165,6 @@
           bairro: os.bairro || '',
           cidade: os.cidade || '',
           uf: os.uf || '',
-          updated_at: new Date().toISOString(),
           historico_os: []
         };
         clients.unshift(client);
@@ -1204,7 +1178,6 @@
         if (os.bairro) client.bairro = os.bairro;
         if (os.cidade) client.cidade = os.cidade;
         if (os.uf) client.uf = os.uf;
-        client.updated_at = new Date().toISOString();
       }
 
       if (!Array.isArray(client.historico_os)) client.historico_os = [];
@@ -1212,24 +1185,18 @@
       const snapshot = {
         id: os.id,
         numero_os: os.numero_os,
-        created_at: os.created_at || new Date().toISOString(),
-        updated_at: os.updated_at || new Date().toISOString(),
-        status_etapa: Number(os.status_etapa || 1),
         valor_orcamento: parseBRL(os.valor_orcamento),
+        status_etapa: Number(os.status_etapa || 1),
         servico_executado: os.servico_executado || '',
         observacoes: os.observacoes || '',
-        itens: JSON.parse(JSON.stringify(os.itens || { injetores: [], bombas: [], outros: [], pecas_trocadas: [] })),
-        arquivada_painel: Boolean(isArchived),
-        archived_at: isArchived ? new Date().toISOString() : undefined
+        itens: os.itens || { injetores: [], bombas: [], outros: [], pecas_trocadas: [] },
+        created_at: os.created_at || new Date().toISOString(),
+        arquivada_painel: Boolean(isArchived)
       };
 
-      const existingIdx = client.historico_os.findIndex(h => h.id === os.id || h.numero_os === os.numero_os);
-      if (existingIdx !== -1) {
-        client.historico_os[existingIdx] = {
-          ...client.historico_os[existingIdx],
-          ...snapshot,
-          arquivada_painel: isArchived ? true : client.historico_os[existingIdx].arquivada_painel && false
-        };
+      const idx = client.historico_os.findIndex(h => h.id === os.id || h.numero_os === os.numero_os);
+      if (idx >= 0) {
+        client.historico_os[idx] = { ...client.historico_os[idx], ...snapshot };
       } else {
         client.historico_os.unshift(snapshot);
       }
@@ -1242,19 +1209,19 @@
     }
 
     function renderClientsList() {
+      const totalClients = clients.length;
+      const totalHistOS = clients.reduce((acc, c) => acc + (c.historico_os?.length || 0), 0);
+      const totalArchived = clients.reduce((acc, c) => acc + (c.historico_os || []).filter(h => h.arquivada_painel).length, 0);
+
+      const elTotal = document.getElementById('clientes-stat-total');
+      const elOs = document.getElementById('clientes-stat-os');
+      const elArq = document.getElementById('clientes-stat-arquivadas');
+      if (elTotal) elTotal.textContent = totalClients;
+      if (elOs) elOs.textContent = totalHistOS;
+      if (elArq) elArq.textContent = totalArchived;
+
       const container = document.getElementById('clientes-list-container');
       if (!container) return;
-
-      const totalClients = clients.length;
-      const totalOSHist = clients.reduce((sum, c) => sum + ((c.historico_os || []).length), 0);
-      const totalArchived = clients.reduce(
-        (sum, c) => sum + ((c.historico_os || []).filter(h => h.arquivada_painel).length),
-        0
-      );
-
-      document.getElementById('clientes-stat-total').textContent = totalClients;
-      document.getElementById('clientes-stat-os').textContent = totalOSHist;
-      document.getElementById('clientes-stat-arquivadas').textContent = totalArchived;
 
       const query = (document.getElementById('clientes-search-input')?.value || '').trim().toLowerCase();
       const queryDigits = query.replace(/\D/g, '');
@@ -1262,18 +1229,15 @@
       const filtered = clients.filter(c => {
         if (!query) return true;
         const docDigits = getDocKey(c.documento);
-        const osMatch = (c.historico_os || []).some(h =>
-          String(h.numero_os || '').toLowerCase().includes(query) ||
-          String(h.servico_executado || '').toLowerCase().includes(query)
-        );
+        const phoneDigits = String(c.telefone || '').replace(/\D/g, '');
+        const matchOS = (c.historico_os || []).some(h => String(h.numero_os || '').toLowerCase().includes(query));
         return (
           String(c.cliente_nome || '').toLowerCase().includes(query) ||
           String(c.documento || '').toLowerCase().includes(query) ||
-          (queryDigits && docDigits.includes(queryDigits)) ||
-          String(c.telefone || '').toLowerCase().includes(query) ||
+          (queryDigits && (docDigits.includes(queryDigits) || phoneDigits.includes(queryDigits))) ||
           String(c.cidade || '').toLowerCase().includes(query) ||
           String(c.bairro || '').toLowerCase().includes(query) ||
-          osMatch
+          matchOS
         );
       });
 
@@ -1281,7 +1245,7 @@
         container.innerHTML = `
           <div class="md:col-span-2 bg-brand-panel border border-brand-border rounded-2xl p-10 text-center space-y-2">
             <p class="text-base font-bold text-gray-200">Nenhum cliente encontrado</p>
-            <p class="text-xs text-gray-500">Assim que você cadastrar uma OS no Painel da Oficina, o cliente e o histórico aparecem automaticamente aqui.</p>
+            <p class="text-xs text-gray-500">Quando você criar uma OS no Painel da Oficina, o cliente aparecerá automaticamente aqui.</p>
           </div>
         `;
         return;
@@ -1308,7 +1272,7 @@
               </div>
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-gray-400 bg-brand-bg/70 rounded-xl p-3 border border-brand-border/60">
-                <div><span class="text-gray-500">Telefone:</span> <span class="text-gray-200">${escapeHtml(c.telefone || 'Não informado')}</span></div>
+                <div class="flex items-center gap-1.5 flex-wrap"><span class="text-gray-500">WhatsApp:</span> ${buildWhatsAppBadge(c.telefone)}</div>
                 <div><span class="text-gray-500">Local:</span> <span class="text-gray-200">${escapeHtml(localTxt)}</span></div>
                 <div class="sm:col-span-2"><span class="text-gray-500">Total em serviços:</span> <span class="text-emerald-400 font-bold">${formatBRL(totalValue)}</span>${archivedCount > 0 ? ` <span class="text-gray-400 ml-2">(${archivedCount} arquivada${archivedCount > 1 ? 's' : ''} fora do painel)</span>` : ''}</div>
               </div>
@@ -1324,9 +1288,14 @@
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-brand-border">
-              <button type="button" onclick="openClientDetailModal('${escapeHtml(c.key)}')" class="px-3.5 py-2 rounded-xl bg-brand-card hover:bg-brand-border text-white text-xs font-bold border border-brand-border transition">
-                Ver Histórico Completo
-              </button>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" onclick="openClientDetailModal('${escapeHtml(c.key)}')" class="px-3.5 py-2 rounded-xl bg-brand-card hover:bg-brand-border text-white text-xs font-bold border border-brand-border transition">
+                  Ver Histórico
+                </button>
+                <button type="button" onclick="askDeleteClient('${escapeHtml(c.key)}')" class="px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-semibold border border-red-500/30 transition">
+                  Excluir
+                </button>
+              </div>
               <button type="button" onclick="newOSForClient('${escapeHtml(c.key)}')" class="px-3.5 py-2 rounded-xl bg-brand-gold hover:bg-brand-goldHover text-black text-xs font-bold transition">
                 + Nova OS p/ Cliente
               </button>
@@ -1361,7 +1330,7 @@
 
       document.getElementById('client-detail-body').innerHTML = `
         <div class="bg-brand-bg border border-brand-border rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-          <div><span class="text-gray-500">Telefone:</span> <span class="text-gray-200 font-medium">${escapeHtml(client.telefone || 'Não informado')}</span></div>
+          <div class="flex items-center gap-1.5 flex-wrap"><span class="text-gray-500">WhatsApp:</span> ${buildWhatsAppBadge(client.telefone)}</div>
           <div><span class="text-gray-500">CEP:</span> <span class="text-gray-200 font-medium">${escapeHtml(client.cep || 'Não informado')}</span></div>
           <div class="sm:col-span-2"><span class="text-gray-500">Endereço:</span> <span class="text-gray-200 font-medium">${escapeHtml(addr)}</span></div>
         </div>
@@ -1429,7 +1398,7 @@
           if (img) img.src = saved;
         });
       } catch (e) {
-        console.warn('Acesso ao armazenamento local indisponível para a logo:', e);
+        console.warn('Logo local indisponível:', e);
       }
     }
 
@@ -1534,7 +1503,8 @@
     function renderOSList() {
       updateStats();
       const container = document.getElementById('os-list-container');
-      const query = (document.getElementById('search-input').value || '').trim().toLowerCase();
+      if (!container) return;
+      const query = (document.getElementById('search-input')?.value || '').trim().toLowerCase();
       const queryDigits = query.replace(/\D/g, '');
 
       const filtered = orders.filter(o => {
@@ -1615,63 +1585,47 @@
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-gray-400 bg-brand-bg/70 rounded-xl p-3 border border-brand-border/60">
                 <div><span class="text-gray-500">${escapeHtml(os.tipo_doc || 'Doc')}:</span> <span class="text-gray-200 font-medium">${escapeHtml(os.documento)}</span> <span class="text-brand-gold font-bold">(5 díg: ${first5})</span></div>
                 <div><span class="text-gray-500">Local:</span> <span class="text-gray-200">${escapeHtml(localTxt)}</span></div>
+                <div class="sm:col-span-2 flex items-center gap-1.5 pt-1 border-t border-brand-border/40 flex-wrap">
+                  <span class="text-gray-500">WhatsApp:</span> ${buildWhatsAppBadge(os.telefone)}
+                </div>
               </div>
 
               ${os.servico_executado ? `
-                <div class="text-xs bg-brand-gold/5 border border-brand-gold/25 rounded-xl px-3 py-2 text-gray-200">
-                  <span class="text-brand-gold font-bold">Em execução:</span> ${escapeHtml(os.servico_executado)}
+                <div class="text-xs text-gray-300 bg-brand-bg/50 border border-brand-border/50 rounded-xl px-3 py-2">
+                  <span class="text-brand-gold font-semibold">Serviço:</span> ${escapeHtml(os.servico_executado)}
                 </div>
               ` : ''}
 
-              <!-- Resumo de Itens -->
-              <div class="flex flex-wrap gap-2 text-[11px]">
-                <span class="px-2.5 py-1 rounded-lg bg-brand-card border border-brand-border text-gray-300">
-                  Injetores: <strong class="text-white">${injCount}</strong>
-                </span>
-                <span class="px-2.5 py-1 rounded-lg bg-brand-card border border-brand-border text-gray-300">
-                  Bombas: <strong class="text-white">${bomCount}</strong>
-                </span>
-                <span class="px-2.5 py-1 rounded-lg bg-brand-card border border-brand-border text-gray-300">
-                  Outros: <strong class="text-white">${outCount}</strong>
-                </span>
-                ${trocadasCount > 0 ? `
-                  <span class="px-2.5 py-1 rounded-lg bg-brand-gold/10 border border-brand-gold/30 text-brand-gold">
-                    Peças Trocadas: <strong>${trocadasCount}</strong>
-                  </span>
-                ` : ''}
+              <!-- Contagem de Peças -->
+              <div class="flex flex-wrap gap-1.5 text-[11px]">
+                <span class="px-2.5 py-1 rounded-lg bg-brand-bg border border-brand-border text-gray-300">Injetores: <strong class="text-white">${injCount}</strong></span>
+                <span class="px-2.5 py-1 rounded-lg bg-brand-bg border border-brand-border text-gray-300">Bombas: <strong class="text-white">${bomCount}</strong></span>
+                <span class="px-2.5 py-1 rounded-lg bg-brand-bg border border-brand-border text-gray-300">Outros: <strong class="text-white">${outCount}</strong></span>
+                ${trocadasCount > 0 ? `<span class="px-2.5 py-1 rounded-lg bg-brand-gold/10 border border-brand-gold/30 text-brand-gold">Peças Trocadas: <strong>${trocadasCount}</strong></span>` : ''}
               </div>
             </div>
 
             <!-- Botões de Ação -->
-            <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-brand-border">
-              <div class="flex flex-wrap items-center gap-1.5">
-                ${stageNum > 1 ? `
-                  <button type="button" onclick="retreatStatus('${os.id}')" class="px-3 py-1.5 rounded-lg bg-brand-card hover:bg-brand-border text-gray-200 text-xs font-semibold border border-brand-border transition">
-                    &larr; Voltar Etapa
-                  </button>
-                ` : ''}
-                ${stageNum < 5 ? `
-                  <button type="button" onclick="advanceStatus('${os.id}')" class="px-3 py-1.5 rounded-lg bg-brand-gold hover:bg-brand-goldHover text-black text-xs font-bold transition">
-                    Avançar Etapa &rarr;
-                  </button>
-                ` : `
-                  <span class="px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 text-xs font-bold border border-emerald-500/30">
-                    Pronta p/ Retirada
-                  </span>
-                `}
+            <div class="space-y-2 pt-3 border-t border-brand-border">
+              <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="changeStage('${escapeHtml(os.id)}', -1)" ${stageNum <= 1 ? 'disabled' : ''} class="px-3 py-2 rounded-xl bg-brand-card hover:bg-brand-border disabled:opacity-40 text-gray-200 text-xs font-semibold border border-brand-border transition">
+                  &larr; Voltar Etapa
+                </button>
+                <button type="button" onclick="changeStage('${escapeHtml(os.id)}', 1)" ${stageNum >= 5 ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl bg-brand-gold hover:bg-brand-goldHover disabled:opacity-40 text-black text-xs font-bold transition">
+                  Avançar Etapa &rarr;
+                </button>
               </div>
-
-              <div class="flex flex-wrap items-center gap-1.5">
-                <button type="button" onclick="openQRModal('${os.id}')" class="px-3 py-1.5 rounded-lg bg-brand-card hover:bg-brand-border text-gray-200 text-xs font-semibold border border-brand-border transition">
+              <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="openQRModal('${escapeHtml(os.id)}')" class="px-3 py-2 rounded-xl bg-brand-card hover:bg-brand-border text-gray-200 text-xs font-semibold border border-brand-border transition">
                   QR Code / Link
                 </button>
-                <button type="button" onclick="printOS2Vias('${os.id}')" class="px-3 py-1.5 rounded-lg bg-brand-card hover:bg-brand-border text-brand-gold text-xs font-semibold border border-brand-gold/40 transition">
+                <button type="button" onclick="printOS2Vias('${escapeHtml(os.id)}')" class="px-3 py-2 rounded-xl bg-brand-card hover:bg-brand-border text-brand-gold text-xs font-bold border border-brand-gold/40 transition">
                   Imprimir 2 Vias
                 </button>
-                <button type="button" onclick="editOS('${os.id}')" class="px-3 py-1.5 rounded-lg bg-brand-card hover:bg-brand-border text-gray-200 text-xs font-semibold border border-brand-border transition">
+                <button type="button" onclick="openOSModal('${escapeHtml(os.id)}')" class="px-3 py-2 rounded-xl bg-brand-card hover:bg-brand-border text-gray-200 text-xs font-semibold border border-brand-border transition">
                   Editar
                 </button>
-                <button type="button" onclick="askDeleteOS('${os.id}')" class="px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-semibold border border-red-500/30 transition">
+                <button type="button" onclick="askDeleteOS('${escapeHtml(os.id)}')" class="px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-semibold border border-red-500/30 transition">
                   Excluir
                 </button>
               </div>
@@ -1681,85 +1635,82 @@
       }).join('');
     }
 
-    function advanceStatus(id) {
+    function changeStage(id, delta) {
       const os = orders.find(o => o.id === id);
       if (!os) return;
-      if (Number(os.status_etapa) < 5) {
-        os.status_etapa = Number(os.status_etapa) + 1;
-        os.updated_at = new Date().toISOString();
-        persistOrders();
-        upsertClientFromOS(os, false);
-        persistClients();
-        syncOrderToSupabase(os);
-        renderOSList();
-        showToast(`${os.numero_os} avançada para etapa ${os.status_etapa}.`);
-      }
+      const next = Math.max(1, Math.min(5, Number(os.status_etapa || 1) + delta));
+      if (next === Number(os.status_etapa)) return;
+      os.status_etapa = next;
+      os.updated_at = new Date().toISOString();
+      upsertClientFromOS(os, false);
+      persistOrders();
+      persistClients();
+      syncOrderToSupabase(os);
+      renderOSList();
+      const stObj = STAGES.find(s => s.id === next);
+      showToast(`${os.numero_os} atualizada: ${next}. ${stObj ? stObj.short : ''}`);
     }
 
-    function retreatStatus(id) {
-      const os = orders.find(o => o.id === id);
-      if (!os) return;
-      if (Number(os.status_etapa) > 1) {
-        os.status_etapa = Number(os.status_etapa) - 1;
-        os.updated_at = new Date().toISOString();
-        persistOrders();
-        upsertClientFromOS(os, false);
-        persistClients();
-        syncOrderToSupabase(os);
-        renderOSList();
-        showToast(`${os.numero_os} retornada para etapa ${os.status_etapa}.`, 'info');
-      }
+    // ==================== MODAL NOVA / EDITAR OS ====================
+    function generateNextOSNumber() {
+      const year = new Date().getFullYear();
+      let maxSeq = 0;
+      const allNums = [
+        ...orders.map(o => o.numero_os),
+        ...clients.flatMap(c => (c.historico_os || []).map(h => h.numero_os))
+      ];
+      allNums.forEach(num => {
+        const m = String(num || '').match(new RegExp(`OS-${year}-(\\d+)`, 'i'));
+        if (m) {
+          const n = parseInt(m[1], 10);
+          if (n > maxSeq) maxSeq = n;
+        }
+      });
+      return `OS-${year}-${String(maxSeq + 1).padStart(3, '0')}`;
     }
 
-    // ==================== MODAL DE CADASTRO / EDIÇÃO ====================
     function switchItemTab(tab) {
       currentItemTab = tab;
-      ['injetores', 'bombas', 'outros', 'pecas_trocadas'].forEach(t => {
-        const list = document.getElementById(`items-${t}-list`);
+      const tabs = ['injetores', 'bombas', 'outros', 'pecas_trocadas'];
+      tabs.forEach(t => {
         const btn = document.getElementById(`item-tab-${t}`);
-        if (!list || !btn) return;
-        if (t === tab) {
-          list.classList.remove('hidden');
-          btn.className = 'item-tab-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-gold text-black transition';
-        } else {
-          list.classList.add('hidden');
-          btn.className = 'item-tab-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-panel text-gray-300 border border-brand-border transition';
+        const list = document.getElementById(`items-${t}-list`);
+        if (btn) {
+          btn.className = t === tab
+            ? 'item-tab-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-gold text-black transition'
+            : 'item-tab-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-panel text-gray-300 border border-brand-border transition';
+        }
+        if (list) {
+          list.classList.toggle('hidden', t !== tab);
         }
       });
     }
 
-    function addItemRow(tab = null, data = null) {
-      const targetTab = tab || currentItemTab;
-      const list = document.getElementById(`items-${targetTab}-list`);
+    function addItemRow(tabName = null, data = {}) {
+      const tab = tabName || currentItemTab;
+      const list = document.getElementById(`items-${tab}-list`);
       if (!list) return;
 
       const row = document.createElement('div');
-      row.className = 'item-row grid grid-cols-12 gap-2 bg-brand-panel border border-brand-border rounded-xl p-2.5';
+      row.className = 'item-row grid grid-cols-12 gap-2 bg-brand-panel border border-brand-border rounded-xl p-2.5 items-center';
       row.innerHTML = `
-        <div class="col-span-12 sm:col-span-4">
-          <input type="text" data-field="nome" value="${escapeHtml(data?.nome || '')}" placeholder="Nome / Modelo da peça" class="w-full bg-brand-bg border border-brand-border focus:border-brand-gold rounded-lg px-2.5 py-1.5 text-xs text-white outline-none" />
+        <div class="col-span-2 sm:col-span-2">
+          <input type="number" min="1" value="${Number(data.qtd || 1)}" placeholder="Qtd" class="item-qtd w-full bg-brand-bg border border-brand-border rounded-lg px-2 py-1.5 text-xs text-white text-center outline-none" />
         </div>
-        <div class="col-span-6 sm:col-span-3">
-          <input type="text" data-field="codigo" value="${escapeHtml(data?.codigo || '')}" placeholder="Código / Série" class="w-full bg-brand-bg border border-brand-border focus:border-brand-gold rounded-lg px-2.5 py-1.5 text-xs text-white outline-none" />
+        <div class="col-span-10 sm:col-span-4">
+          <input type="text" value="${escapeHtml(data.nome || '')}" placeholder="${tab === 'pecas_trocadas' ? 'Peça trocada (ex: Bico)' : 'Descrição (ex: Injetor Bosch)'}" class="item-nome w-full bg-brand-bg border border-brand-border rounded-lg px-2.5 py-1.5 text-xs text-white outline-none" />
         </div>
-        <div class="col-span-4 sm:col-span-2">
-          <input type="number" min="1" data-field="qtd" value="${data?.qtd || 1}" placeholder="Qtd" class="w-full bg-brand-bg border border-brand-border focus:border-brand-gold rounded-lg px-2.5 py-1.5 text-xs text-white outline-none" />
+        <div class="col-span-5 sm:col-span-3">
+          <input type="text" value="${escapeHtml(data.codigo || '')}" placeholder="Código" class="item-codigo w-full bg-brand-bg border border-brand-border rounded-lg px-2.5 py-1.5 text-xs text-white outline-none" />
         </div>
-        <div class="col-span-10 sm:col-span-2">
-          <input type="text" data-field="obs" value="${escapeHtml(data?.obs || '')}" placeholder="Obs." class="w-full bg-brand-bg border border-brand-border focus:border-brand-gold rounded-lg px-2.5 py-1.5 text-xs text-white outline-none" />
+        <div class="col-span-5 sm:col-span-2">
+          <input type="text" value="${escapeHtml(data.obs || '')}" placeholder="Obs." class="item-obs w-full bg-brand-bg border border-brand-border rounded-lg px-2.5 py-1.5 text-xs text-white outline-none" />
         </div>
-        <div class="col-span-2 sm:col-span-1 flex items-center justify-end">
-          <button type="button" onclick="removeItemRow(this)" class="w-full py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-bold border border-red-500/30 transition" title="Remover item">
-            &times;
-          </button>
+        <div class="col-span-2 sm:col-span-1 flex justify-end">
+          <button type="button" onclick="this.closest('.item-row').remove()" title="Remover item" class="w-7 h-7 rounded-lg bg-red-500/15 hover:bg-red-500/30 text-red-400 font-bold text-sm transition">&times;</button>
         </div>
       `;
       list.appendChild(row);
-    }
-
-    function removeItemRow(btn) {
-      const row = btn.closest('.item-row');
-      if (row) row.remove();
     }
 
     function collectItemsFromTab(tab) {
@@ -1768,59 +1719,49 @@
       const rows = Array.from(list.querySelectorAll('.item-row'));
       return rows
         .map(row => ({
-          nome: row.querySelector('[data-field="nome"]')?.value.trim() || '',
-          codigo: row.querySelector('[data-field="codigo"]')?.value.trim() || '',
-          qtd: Math.max(1, parseInt(row.querySelector('[data-field="qtd"]')?.value, 10) || 1),
-          obs: row.querySelector('[data-field="obs"]')?.value.trim() || ''
+          qtd: Math.max(1, parseInt(row.querySelector('.item-qtd')?.value || '1', 10) || 1),
+          nome: (row.querySelector('.item-nome')?.value || '').trim(),
+          codigo: (row.querySelector('.item-codigo')?.value || '').trim(),
+          obs: (row.querySelector('.item-obs')?.value || '').trim()
         }))
         .filter(it => it.nome || it.codigo || it.obs);
     }
 
-    function clearItemLists() {
+    function openOSModal(editId = null) {
+      const form = document.getElementById('os-form');
+      form.reset();
       ['injetores', 'bombas', 'outros', 'pecas_trocadas'].forEach(t => {
         const el = document.getElementById(`items-${t}-list`);
         if (el) el.innerHTML = '';
       });
-    }
 
-    function openOSModal(osToEdit = null) {
-      document.getElementById('os-form').reset();
-      clearItemLists();
-      switchItemTab('injetores');
+      const os = editId ? orders.find(o => o.id === editId) : null;
+      document.getElementById('os-modal-title').textContent = os ? `Editar ${os.numero_os}` : 'Nova Ordem de Serviço';
+      document.getElementById('os-id').value = os ? os.id : '';
+      document.getElementById('os-numero').value = os ? os.numero_os : generateNextOSNumber();
+      document.getElementById('os-tipo-doc').value = os ? (os.tipo_doc || 'CPF') : 'CPF';
+      document.getElementById('os-documento').value = os ? formatDocString(os.documento, os.tipo_doc) : '';
+      document.getElementById('os-cliente').value = os ? (os.cliente_nome || '') : '';
+      document.getElementById('os-telefone').value = os ? formatPhoneString(os.telefone || '') : '';
+      const valNum = os ? parseBRL(os.valor_orcamento) : 0;
+      document.getElementById('os-orcamento').value = valNum > 0 ? valNum.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+      document.getElementById('os-etapa').value = os ? String(os.status_etapa || 1) : '1';
+      document.getElementById('os-cep').value = os ? (os.cep || '') : '';
+      document.getElementById('os-endereco').value = os ? (os.endereco || '') : '';
+      document.getElementById('os-bairro').value = os ? (os.bairro || '') : '';
+      document.getElementById('os-cidade').value = os ? (os.cidade || '') : '';
+      document.getElementById('os-uf').value = os ? (os.uf || '') : '';
+      document.getElementById('os-servico-feito').value = os ? (os.servico_executado || '') : '';
+      document.getElementById('os-obs').value = os ? (os.observacoes || '') : '';
 
-      if (osToEdit) {
-        document.getElementById('os-modal-title').textContent = `Editar ${osToEdit.numero_os}`;
-        document.getElementById('os-id').value = osToEdit.id;
-        document.getElementById('os-numero').value = osToEdit.numero_os;
-        document.getElementById('os-tipo-doc').value = osToEdit.tipo_doc || 'CPF';
-        document.getElementById('os-documento').value = formatDocString(osToEdit.documento || '', osToEdit.tipo_doc || 'CPF');
-        document.getElementById('os-cliente').value = osToEdit.cliente_nome || '';
-        document.getElementById('os-telefone').value = formatPhoneString(osToEdit.telefone || '');
-        const valNum = parseBRL(osToEdit.valor_orcamento);
-        document.getElementById('os-orcamento').value = valNum > 0
-          ? valNum.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-          : '';
-        document.getElementById('os-etapa').value = String(osToEdit.status_etapa || 1);
-        document.getElementById('os-cep').value = osToEdit.cep || '';
-        document.getElementById('os-endereco').value = osToEdit.endereco || '';
-        document.getElementById('os-bairro').value = osToEdit.bairro || '';
-        document.getElementById('os-cidade').value = osToEdit.cidade || '';
-        document.getElementById('os-uf').value = osToEdit.uf || '';
-        document.getElementById('os-servico-feito').value = osToEdit.servico_executado || '';
-        document.getElementById('os-obs').value = osToEdit.observacoes || '';
-
-        (osToEdit.itens?.injetores || []).forEach(it => addItemRow('injetores', it));
-        (osToEdit.itens?.bombas || []).forEach(it => addItemRow('bombas', it));
-        (osToEdit.itens?.outros || []).forEach(it => addItemRow('outros', it));
-        (osToEdit.itens?.pecas_trocadas || []).forEach(it => addItemRow('pecas_trocadas', it));
-      } else {
-        document.getElementById('os-modal-title').textContent = 'Nova Ordem de Serviço';
-        document.getElementById('os-id').value = '';
-        document.getElementById('os-numero').value = generateNextOSNumber();
-        handleDocTypeChange();
-        addItemRow('injetores');
+      if (os && os.itens) {
+        ['injetores', 'bombas', 'outros', 'pecas_trocadas'].forEach(t => {
+          (os.itens[t] || []).forEach(it => addItemRow(t, it));
+        });
       }
 
+      switchItemTab('injetores');
+      handleDocTypeChange();
       document.getElementById('os-modal').classList.remove('hidden');
     }
 
@@ -1828,37 +1769,31 @@
       document.getElementById('os-modal').classList.add('hidden');
     }
 
-    function editOS(id) {
-      const os = orders.find(o => o.id === id);
-      if (!os) return;
-      openOSModal(os);
-    }
-
     function saveOS(event) {
       event.preventDefault();
-      const id = document.getElementById('os-id').value.trim();
-      const numeroOS = document.getElementById('os-numero').value.trim();
-      const documento = document.getElementById('os-documento').value.trim();
+      const existingId = document.getElementById('os-id').value.trim();
+      const numero = normalizeOSCode(document.getElementById('os-numero').value);
+      const tipoDoc = document.getElementById('os-tipo-doc').value;
+      const documento = formatDocString(document.getElementById('os-documento').value, tipoDoc);
+      const clienteNome = document.getElementById('os-cliente').value.trim();
 
-      if (!numeroOS || !documento) {
-        showToast('Preencha o número da OS e o CPF/CNPJ.', 'error');
+      if (!numero || !clienteNome || getFirst5DocDigits(documento).length < 5) {
+        showToast('Preencha Nº da OS, Cliente e um CPF/CNPJ válido (mín. 5 dígitos).', 'error');
         return;
       }
 
-      if (getFirst5DocDigits(documento).length < 5) {
-        showToast('Informe um CPF ou CNPJ com pelo menos 5 dígitos numéricos.', 'error');
-        return;
-      }
+      const now = new Date().toISOString();
+      const oldOS = existingId ? orders.find(o => o.id === existingId) : null;
 
-      const payload = {
-        id: id || `os-${Date.now()}`,
-        numero_os: numeroOS,
-        tipo_doc: document.getElementById('os-tipo-doc').value,
-        documento: formatDocString(documento, document.getElementById('os-tipo-doc').value),
-        cliente_nome: document.getElementById('os-cliente').value.trim(),
-        telefone: formatPhoneString(document.getElementById('os-telefone').value.trim()),
+      const osObj = {
+        id: existingId || ('os_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
+        numero_os: numero,
+        tipo_doc: tipoDoc,
+        documento: documento,
+        cliente_nome: clienteNome,
+        telefone: formatPhoneString(document.getElementById('os-telefone').value),
         valor_orcamento: parseBRL(document.getElementById('os-orcamento').value),
-        status_etapa: parseInt(document.getElementById('os-etapa').value, 10) || 1,
+        status_etapa: Number(document.getElementById('os-etapa').value || 1),
         cep: document.getElementById('os-cep').value.trim(),
         endereco: document.getElementById('os-endereco').value.trim(),
         bairro: document.getElementById('os-bairro').value.trim(),
@@ -1872,130 +1807,69 @@
           outros: collectItemsFromTab('outros'),
           pecas_trocadas: collectItemsFromTab('pecas_trocadas')
         },
-        updated_at: new Date().toISOString()
+        created_at: oldOS ? oldOS.created_at : now,
+        updated_at: now
       };
 
-      if (id) {
-        const idx = orders.findIndex(o => o.id === id);
-        if (idx !== -1) {
-          payload.created_at = orders[idx].created_at || new Date().toISOString();
-          orders[idx] = payload;
-        }
-        showToast(`${numeroOS} atualizada com sucesso!`);
+      if (existingId) {
+        orders = orders.map(o => o.id === existingId ? osObj : o);
       } else {
-        payload.created_at = new Date().toISOString();
-        orders.unshift(payload);
-        showToast(`${numeroOS} criada com sucesso!`);
+        orders.unshift(osObj);
       }
 
+      upsertClientFromOS(osObj, false);
       persistOrders();
-      upsertClientFromOS(payload, false);
       persistClients();
-      syncOrderToSupabase(payload);
+      syncOrderToSupabase(osObj);
       closeOSModal();
       renderOSList();
       renderClientsList();
+      showToast(existingId ? `${osObj.numero_os} atualizada com sucesso!` : `${osObj.numero_os} criada com sucesso!`);
     }
 
-    function askDeleteOS(id) {
-      const os = orders.find(o => o.id === id);
-      if (!os) return;
-      pendingDeleteId = id;
-      document.getElementById('confirm-modal-text').textContent = `Remover a ${os.numero_os} (${os.cliente_nome}) do Painel? O cadastro do cliente e todo o histórico desta OS continuarão salvos na aba Clientes.`;
-      document.getElementById('confirm-modal').classList.remove('hidden');
-    }
-
-    function closeConfirmModal() {
-      pendingDeleteId = null;
-      document.getElementById('confirm-modal').classList.add('hidden');
-    }
-
-    document.getElementById('confirm-modal-ok').addEventListener('click', () => {
-      if (!pendingDeleteId) return;
-      const toDelete = pendingDeleteId;
-      const osSnapshot = orders.find(o => o.id === toDelete);
-      if (osSnapshot) {
-        upsertClientFromOS(osSnapshot, true);
-        persistClients();
-      }
-      orders = orders.filter(o => o.id !== toDelete);
-      persistOrders();
-      deleteOrderFromSupabase(toDelete);
-      closeConfirmModal();
-      renderOSList();
-      renderClientsList();
-      showToast('OS removida do painel (mantida no histórico da aba Clientes).', 'info');
-    });
-
-    // ==================== VIACEP (OPCIONAL ONLINE) ====================
-    function maskCEP(input) {
-      const digits = input.value.replace(/\D/g, '').slice(0, 8);
-      input.value = digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
-    }
-
-    async function fetchCEP(cepValue) {
-      const digits = String(cepValue || '').replace(/\D/g, '');
-      if (digits.length !== 8) return;
+    // ==================== QR CODE E IMPRESSÃO 2 VIAS (A4) ====================
+    function renderQRCodeInto(containerEl, text, size = 160) {
+      if (!containerEl) return;
+      containerEl.innerHTML = '';
       try {
-        const resp = await fetch(`https://viacep.com.br/ws/${digits}/json/`);
-        if (!resp.ok) return;
-        const data = await resp.json();
-        if (data.erro) return;
-        if (data.logradouro && !document.getElementById('os-endereco').value) {
-          document.getElementById('os-endereco').value = data.logradouro;
-        }
-        if (data.bairro) document.getElementById('os-bairro').value = data.bairro;
-        if (data.localidade) document.getElementById('os-cidade').value = data.localidade;
-        if (data.uf) document.getElementById('os-uf').value = data.uf;
-      } catch {
-        // Silencioso no modo offline
-      }
-    }
-
-    // ==================== QR CODE MODAL ====================
-    function renderQRCodeInto(element, text, size = 160) {
-      element.innerHTML = '';
-      if (typeof QRCode !== 'undefined') {
-        try {
-          new QRCode(element, {
-            text,
+        if (typeof QRCode !== 'undefined') {
+          new QRCode(containerEl, {
+            text: text,
             width: size,
             height: size,
             colorDark: '#000000',
             colorLight: '#ffffff',
             correctLevel: QRCode.CorrectLevel.M
           });
-          return;
-        } catch (e) {
-          console.error('Erro QRCode:', e);
+        } else {
+          containerEl.innerHTML = '<span style="font-size:10px;color:#666;">QR offline</span>';
         }
+      } catch (e) {
+        console.warn('Erro ao gerar QR Code:', e);
       }
-      // Fallback visual offline caso a biblioteca não carregue
-      element.innerHTML = `
-        <div style="width:${size}px;height:${size}px" class="border-2 border-dashed border-gray-400 flex items-center justify-center text-[10px] text-gray-600 p-2 text-center">
-          QR Code indisponível offline
-        </div>
-      `;
     }
 
     function openQRModal(id) {
       const os = orders.find(o => o.id === id);
       if (!os) return;
       const link = buildPortalLink(os.numero_os);
+      const first5 = getFirst5DocDigits(os.documento);
 
       document.getElementById('qr-os-title').textContent = os.numero_os;
       document.getElementById('qr-os-client').textContent = os.cliente_nome;
-      document.getElementById('qr-os-code-hint').textContent = `Código de acesso (5 primeiros dígitos): ${getFirst5DocDigits(os.documento)}`;
+      document.getElementById('qr-os-code-hint').textContent = `Código de acesso (5 primeiros dígitos do CPF/CNPJ): ${first5}`;
       document.getElementById('qr-link-input').value = link;
 
-      renderQRCodeInto(document.getElementById('qr-code-box'), link, 170);
-
-      document.getElementById('qr-open-print-btn').onclick = () => {
+      const btnPrint = document.getElementById('qr-open-print-btn');
+      btnPrint.onclick = () => {
         closeQRModal();
         printOS2Vias(os.id);
       };
 
       document.getElementById('qr-modal').classList.remove('hidden');
+      setTimeout(() => {
+        renderQRCodeInto(document.getElementById('qr-code-box'), link, 180);
+      }, 40);
     }
 
     function closeQRModal() {
@@ -2005,9 +1879,9 @@
     function copyQRLink() {
       const val = document.getElementById('qr-link-input').value;
       copyTextFallback(val);
+      showToast('Link do cliente copiado!');
     }
 
-    // ==================== PRÉ-VISUALIZAÇÃO & IMPRESSÃO 2 VIAS (A4) ====================
     function buildViaItemsHTML(os) {
       const groups = [
         { label: 'Injetores', list: os.itens?.injetores || [] },
@@ -2016,15 +1890,13 @@
       ].filter(g => g.list.length > 0);
 
       if (groups.length === 0) {
-        return '<p class="text-[11px] text-gray-500 italic">Nenhum item discriminado.</p>';
+        return '<div class="text-[10px] text-gray-500">Nenhum item discriminado.</div>';
       }
 
       return groups.map(g => `
-        <div class="mb-1">
-          <strong class="text-[10px] uppercase text-gray-700">${g.label}:</strong>
-          <span class="text-[11px] text-gray-900">
-            ${g.list.map(it => `${it.qtd}x ${escapeHtml(it.nome || 'Peça')}${it.codigo ? ` (Cód: ${escapeHtml(it.codigo)})` : ''}`).join(' • ')}
-          </span>
+        <div class="text-[10px] leading-snug mb-1">
+          <strong>${g.label}:</strong>
+          ${g.list.map(it => `${it.qtd}x ${escapeHtml(it.nome || 'Item')}${it.codigo ? ` (Cód: ${escapeHtml(it.codigo)})` : ''}`).join(' • ')}
         </div>
       `).join('');
     }
@@ -2037,15 +1909,12 @@
       return `
         <div class="via-box">
           <!-- Cabeçalho da Via -->
-          <div class="flex items-center justify-between border-b border-gray-300 pb-2 mb-2 gap-3">
-            <div class="flex items-center gap-2.5">
-              <img src="${escapeHtml(logoSrc)}" alt="MaqCenter Diesel" onload="handleLogoLoad(this)" onerror="handleLogoError(this)" class="h-9 w-auto object-contain hidden" />
-              <div class="logo-fallback flex items-center gap-2">
-                <div style="width:32px;height:32px;background:#f5b700;color:#000;font-weight:800;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:13px;">MQ</div>
-                <div>
-                  <div style="font-weight:800;font-size:14px;line-height:1.1;color:#111827;">MaqCenter Diesel</div>
-                  <div style="font-size:9px;color:#4b5563;">Especializada em Injeção Diesel</div>
-                </div>
+          <div class="flex items-center justify-between border-b border-gray-300 pb-2 mb-2">
+            <div class="flex items-center gap-2">
+              <img src="${escapeHtml(logoSrc)}" alt="Logo" onerror="this.style.display='none'" style="height:34px;width:auto;object-fit:contain;" />
+              <div>
+                <div style="font-size:14px;font-weight:800;color:#111827;line-height:1.1;">MaqCenter Diesel</div>
+                <div style="font-size:9.5px;color:#4b5563;">Especializada em Injeção Diesel</div>
               </div>
             </div>
             <div class="text-right">
@@ -2069,7 +1938,7 @@
               </div>
 
               ${os.servico_executado ? `<div class="text-[10px] text-gray-800"><strong>Serviço em execução:</strong> ${escapeHtml(os.servico_executado)}</div>` : ''}
-              ${os.observacoes ? `<div class="text-[10px] text-gray-700"><strong>Obs.:</strong> ${escapeHtml(os.observacoes)}</div>` : ''}
+              ${os.observacoes && !isClientVia ? `<div class="text-[10px] text-gray-700"><strong>Obs. (Interno):</strong> ${escapeHtml(os.observacoes)}</div>` : ''}
 
               <div class="pt-1 flex items-center justify-between border-t border-gray-200">
                 <span class="text-[11px] font-bold">Valor do Orçamento: ${formatBRL(os.valor_orcamento)}</span>
@@ -2344,60 +2213,79 @@
       event.target.value = '';
     }
 
-    // ==================== SUPABASE MODAL ====================
-    function openSupabaseModal() {
-      try {
-        const saved = JSON.parse(localStorage.getItem(SB_CONFIG_KEY) || '{}');
-        document.getElementById('sb-url').value = saved.url || '';
-        document.getElementById('sb-key').value = saved.key || '';
-      } catch {}
-      document.getElementById('supabase-modal').classList.remove('hidden');
+    // ==================== CONFIRMAÇÃO DE EXCLUSÃO ====================
+    function askDeleteOS(id) {
+      const os = orders.find(o => o.id === id);
+      if (!os) return;
+      pendingDeleteId = id;
+      pendingDeleteClientKey = null;
+      document.getElementById('confirm-modal-title').textContent = 'Remover OS do Painel?';
+      document.getElementById('confirm-modal-text').textContent = `Remover a ${os.numero_os} (${os.cliente_nome}) do Painel? O cadastro do cliente e todo o histórico desta OS continuarão salvos na aba Clientes.`;
+      document.getElementById('confirm-modal-ok').textContent = 'Sim, Remover';
+      document.getElementById('confirm-modal').classList.remove('hidden');
     }
 
-    function closeSupabaseModal() {
-      document.getElementById('supabase-modal').classList.add('hidden');
+    function askDeleteClient(clientKey) {
+      const client = clients.find(c => c.key === clientKey);
+      if (!client) return;
+      pendingDeleteClientKey = clientKey;
+      pendingDeleteId = null;
+      document.getElementById('confirm-modal-title').textContent = 'Excluir Cliente Permanentemente?';
+      document.getElementById('confirm-modal-text').textContent = `Tem certeza que deseja apagar "${client.cliente_nome}" e todo o histórico arquivado dele da aba Clientes? Essa ação não pode ser desfeita.`;
+      document.getElementById('confirm-modal-ok').textContent = 'Sim, Excluir Cliente';
+      document.getElementById('confirm-modal').classList.remove('hidden');
     }
 
-    function saveSupabaseConfig() {
-      const url = document.getElementById('sb-url').value.trim();
-      const key = document.getElementById('sb-key').value.trim();
-      localStorage.setItem(SB_CONFIG_KEY, JSON.stringify({ url, key }));
-      closeSupabaseModal();
-      showToast('Configurações do Supabase salvas!');
+    function closeConfirmModal() {
+      pendingDeleteId = null;
+      pendingDeleteClientKey = null;
+      document.getElementById('confirm-modal').classList.add('hidden');
     }
 
-    function copySupabaseSQL() {
-      const sql = document.getElementById('supabase-sql-code').textContent;
-      copyTextFallback(sql);
-    }
+    document.getElementById('confirm-modal-ok').addEventListener('click', () => {
+      if (pendingDeleteClientKey) {
+        const keyToDelete = pendingDeleteClientKey;
+        clients = clients.filter(c => c.key !== keyToDelete);
+        persistClients();
+        closeConfirmModal();
+        renderClientsList();
+        showToast('Cliente removido permanentemente da base.', 'info');
+        return;
+      }
+
+      if (!pendingDeleteId) return;
+      const toDelete = pendingDeleteId;
+      const osSnapshot = orders.find(o => o.id === toDelete);
+      if (osSnapshot) {
+        upsertClientFromOS(osSnapshot, true);
+        persistClients();
+      }
+      orders = orders.filter(o => o.id !== toDelete);
+      persistOrders();
+      deleteOrderFromSupabase(toDelete);
+      closeConfirmModal();
+      renderOSList();
+      renderClientsList();
+      showToast('OS removida do painel (mantida no histórico da aba Clientes).', 'info');
+    });
 
     // ==================== INICIALIZAÇÃO ====================
-    function hideSplashScreen() {
-      const splash = document.getElementById('splash-screen');
-      if (!splash) return;
-      splash.classList.add('splash-hide');
-      setTimeout(() => {
-        if (splash.parentNode) splash.remove();
-      }, 500);
+    function initApp() {
+      applySavedLogo();
+      loadLocalData();
+      checkPortalOnlyMode();
+      renderOSList();
+      renderClientsList();
+      if (!isPublicHostMode()) {
+        loadOrdersFromSupabase();
+      }
     }
 
-    window.addEventListener('DOMContentLoaded', () => {
-      try {
-        loadOrders();
-        loadClients();
-        applySavedLogo();
-        checkPortalOnlyMode();
-        if (!isPublicHostMode()) {
-          renderOSList();
-          renderClientsList();
-          pullOrdersFromSupabase().catch(() => {});
-        }
-      } catch (e) {
-        console.error('Erro na inicialização:', e);
-      } finally {
-        setTimeout(hideSplashScreen, 1500);
-      }
-    });
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initApp);
+    } else {
+      initApp();
+    }
   </script>
 </body>
 </html>
