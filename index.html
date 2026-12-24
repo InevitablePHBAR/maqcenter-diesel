@@ -622,6 +622,11 @@
     const LOGO_STORAGE_KEY = 'maqcenter_diesel_logo_v1';
     const SB_CONFIG_KEY = 'maqcenter_diesel_sb_v1';
 
+    // Credenciais oficiais da nuvem (Supabase) e link público do GitHub Pages
+    const DEFAULT_SB_URL = 'https://lylinxujokaxhcyqvpqa.supabase.co';
+    const DEFAULT_SB_KEY = 'sb_publishable_D9LRr2bHg44XR2FtLa7fjw_n88GUuDk';
+    const PORTAL_PUBLIC_BASE_URL = 'https://inevitablephbar.github.io/maqcenter-diesel/';
+
     const STAGES = [
       { id: 1, label: 'Recebimento do material', short: 'Recebimento' },
       { id: 2, label: 'Limpeza de material', short: 'Limpeza' },
@@ -788,8 +793,125 @@
     }
 
     function buildPortalLink(numeroOS) {
-      const base = window.location.href.split('?')[0].split('#')[0];
+      const isOnlineHost = window.location.hostname.includes('github.io') || window.location.hostname.includes('netlify.app') || window.location.hostname.includes('vercel.app');
+      const base = isOnlineHost
+        ? window.location.href.split('?')[0].split('#')[0]
+        : PORTAL_PUBLIC_BASE_URL;
       return `${base}?portal=1&os=${encodeURIComponent(numeroOS)}`;
+    }
+
+    // ==================== INTEGRAÇÃO SUPABASE (REST API) ====================
+    function getSupabaseConfig() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SB_CONFIG_KEY) || '{}');
+        return {
+          url: (saved.url || DEFAULT_SB_URL).replace(/\/+$/, ''),
+          key: saved.key || DEFAULT_SB_KEY
+        };
+      } catch {
+        return { url: DEFAULT_SB_URL, key: DEFAULT_SB_KEY };
+      }
+    }
+
+    function getSupabaseHeaders(extra = {}) {
+      const { key } = getSupabaseConfig();
+      return {
+        'apikey': key,
+        'Authorization': `Bearer ${key}`,
+        'Content-Type': 'application/json',
+        ...extra
+      };
+    }
+
+    function isPublicHostMode() {
+      const host = (window.location.hostname || '').toLowerCase();
+      return host.includes('github.io') || host.includes('netlify.app') || host.includes('vercel.app');
+    }
+
+    async function syncOrderToSupabase(os) {
+      if (!os || isPublicHostMode()) return;
+      const { url, key } = getSupabaseConfig();
+      if (!url || !key) return;
+
+      const row = {
+        id: os.id,
+        numero_os: os.numero_os,
+        cliente_nome: os.cliente_nome,
+        tipo_doc: os.tipo_doc || 'CPF',
+        documento: os.documento,
+        telefone: os.telefone || '',
+        cep: os.cep || '',
+        endereco: os.endereco || '',
+        bairro: os.bairro || '',
+        cidade: os.cidade || '',
+        uf: os.uf || '',
+        valor_orcamento: parseBRL(os.valor_orcamento),
+        status_etapa: Number(os.status_etapa || 1),
+        servico_executado: os.servico_executado || '',
+        observacoes: os.observacoes || '',
+        itens: os.itens || { injetores: [], bombas: [], outros: [], pecas_trocadas: [] },
+        updated_at: os.updated_at || new Date().toISOString()
+      };
+
+      try {
+        await fetch(`${url}/rest/v1/ordens_servico`, {
+          method: 'POST',
+          headers: getSupabaseHeaders({
+            'Prefer': 'resolution=merge-duplicates,return=minimal'
+          }),
+          body: JSON.stringify(row)
+        });
+      } catch (e) {
+        console.warn('Sem conexão com o Supabase no momento (salvo localmente):', e);
+      }
+    }
+
+    async function deleteOrderFromSupabase(id) {
+      if (!id || isPublicHostMode()) return;
+      const { url, key } = getSupabaseConfig();
+      if (!url || !key) return;
+      try {
+        await fetch(`${url}/rest/v1/ordens_servico?id=eq.${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          headers: getSupabaseHeaders()
+        });
+      } catch (e) {
+        console.warn('Erro ao excluir no Supabase:', e);
+      }
+    }
+
+    async function lookupOrderInSupabase(normalizedOS, doc5) {
+      const { url, key } = getSupabaseConfig();
+      if (!url || !key) return null;
+      const resp = await fetch(
+        `${url}/rest/v1/ordens_servico?numero_os=ilike.${encodeURIComponent(normalizedOS)}&limit=5`,
+        { method: 'GET', headers: getSupabaseHeaders() }
+      );
+      if (!resp.ok) return null;
+      const rows = await resp.json();
+      if (!Array.isArray(rows)) return null;
+      return rows.find(r => getFirst5DocDigits(r.documento) === doc5) || null;
+    }
+
+    async function pullOrdersFromSupabase() {
+      if (isPublicHostMode()) return;
+      const { url, key } = getSupabaseConfig();
+      if (!url || !key) return;
+      try {
+        const resp = await fetch(
+          `${url}/rest/v1/ordens_servico?select=*&order=created_at.desc`,
+          { method: 'GET', headers: getSupabaseHeaders() }
+        );
+        if (!resp.ok) return;
+        const rows = await resp.json();
+        if (Array.isArray(rows) && rows.length > 0) {
+          orders = rows;
+          persistOrders();
+          renderOSList();
+        }
+      } catch (e) {
+        console.warn('Modo offline ativo:', e);
+      }
     }
 
     function copyTextFallback(text) {
@@ -944,7 +1066,7 @@
 
     function checkPortalOnlyMode() {
       const params = new URLSearchParams(window.location.search);
-      const isPortal = params.get('portal') === '1' || params.has('os') || window.location.hash === '#portal';
+      const isPortal = isPublicHostMode() || params.get('portal') === '1' || params.has('os') || window.location.hash === '#portal';
       if (isPortal) {
         const header = document.getElementById('main-header');
         if (header) header.classList.add('hidden');
@@ -1154,6 +1276,7 @@
         os.status_etapa = Number(os.status_etapa) + 1;
         os.updated_at = new Date().toISOString();
         persistOrders();
+        syncOrderToSupabase(os);
         renderOSList();
         showToast(`${os.numero_os} avançada para etapa ${os.status_etapa}.`);
       }
@@ -1166,6 +1289,7 @@
         os.status_etapa = Number(os.status_etapa) - 1;
         os.updated_at = new Date().toISOString();
         persistOrders();
+        syncOrderToSupabase(os);
         renderOSList();
         showToast(`${os.numero_os} retornada para etapa ${os.status_etapa}.`, 'info');
       }
@@ -1349,6 +1473,7 @@
       }
 
       persistOrders();
+      syncOrderToSupabase(payload);
       closeOSModal();
       renderOSList();
     }
@@ -1368,8 +1493,10 @@
 
     document.getElementById('confirm-modal-ok').addEventListener('click', () => {
       if (!pendingDeleteId) return;
-      orders = orders.filter(o => o.id !== pendingDeleteId);
+      const toDelete = pendingDeleteId;
+      orders = orders.filter(o => o.id !== toDelete);
       persistOrders();
+      deleteOrderFromSupabase(toDelete);
       closeConfirmModal();
       renderOSList();
       showToast('OS excluída.', 'info');
@@ -1599,16 +1726,10 @@
       const headerHidden = document.getElementById('main-header')?.classList.contains('hidden');
       if (!headerHidden) {
         switchMainView('oficina');
-      } else {
-        const docInput = document.getElementById('public-doc-input');
-        if (docInput) {
-          docInput.value = '';
-          docInput.focus();
-        }
       }
     }
 
-    function handlePublicLookup(event) {
+    async function handlePublicLookup(event) {
       event.preventDefault();
       const osInput = normalizeOSCode(document.getElementById('public-os-input').value);
       const doc5 = document.getElementById('public-doc-input').value.replace(/\D/g, '').slice(0, 5);
@@ -1618,10 +1739,19 @@
       errorBox.classList.add('hidden');
       resultBox.classList.add('hidden');
 
-      const found = orders.find(o =>
-        normalizeOSCode(o.numero_os) === osInput &&
-        getFirst5DocDigits(o.documento) === doc5
-      );
+      let found = null;
+      try {
+        found = await lookupOrderInSupabase(osInput, doc5);
+      } catch (e) {
+        console.warn('Falha ao consultar online, tentando dados locais:', e);
+      }
+
+      if (!found && !isPublicHostMode()) {
+        found = orders.find(o =>
+          normalizeOSCode(o.numero_os) === osInput &&
+          getFirst5DocDigits(o.documento) === doc5
+        );
+      }
 
       if (!found) {
         errorBox.textContent = 'OS não encontrada ou os 5 primeiros dígitos do CPF/CNPJ não conferem.';
@@ -1810,8 +1940,11 @@
     window.addEventListener('DOMContentLoaded', () => {
       loadOrders();
       applySavedLogo();
-      renderOSList();
       checkPortalOnlyMode();
+      if (!isPublicHostMode()) {
+        renderOSList();
+        pullOrdersFromSupabase();
+      }
     });
   </script>
 </body>
