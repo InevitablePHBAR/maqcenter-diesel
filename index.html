@@ -137,9 +137,55 @@
         display: none !important;
       }
     }
+
+    /* Animação da tela de carregamento (Splash Screen) */
+    @keyframes splashProgress {
+      0% { width: 0%; }
+      60% { width: 78%; }
+      100% { width: 100%; }
+    }
+    .splash-bar-fill {
+      animation: splashProgress 1.4s ease-out forwards;
+    }
+    #splash-screen {
+      transition: opacity 0.45s ease, visibility 0.45s ease;
+    }
+    #splash-screen.splash-hide {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
+
+  <!-- Tela de Carregamento (Splash Screen) -->
+  <div id="splash-screen" class="no-print fixed inset-0 z-[200] bg-brand-bg flex flex-col items-center justify-center p-6">
+    <div class="relative flex flex-col items-center text-center gap-4">
+      <div class="w-32 h-32 rounded-full bg-brand-gold/10 blur-3xl absolute -top-4 pointer-events-none"></div>
+      <div class="relative flex items-center justify-center">
+        <img id="splash-logo-img" src="logo.png" alt="MaqCenter Diesel" onload="handleLogoLoad(this)" onerror="handleLogoError(this)" class="h-20 w-auto object-contain rounded-2xl hidden" />
+        <div class="logo-fallback flex flex-col items-center gap-3">
+          <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-brand-gold to-yellow-600 flex items-center justify-center text-black font-extrabold text-2xl shadow-xl shadow-yellow-500/25">
+            MQ
+          </div>
+          <div>
+            <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white leading-none">
+              MaqCenter <span class="text-brand-gold">Diesel</span>
+            </h1>
+            <p class="text-xs text-gray-400 font-medium mt-1">Especializada em Injeção Diesel</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="w-48 h-1.5 bg-brand-card rounded-full overflow-hidden border border-brand-border/80 mt-2">
+        <div class="splash-bar-fill h-full bg-gradient-to-r from-brand-gold to-yellow-400 rounded-full"></div>
+      </div>
+      <p class="text-[11px] font-medium text-gray-400 tracking-wider uppercase animate-pulse">
+        Carregando sistema...
+      </p>
+    </div>
+  </div>
 
   <!-- Toast de notificações (substitui alert) -->
   <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none"></div>
@@ -1369,7 +1415,7 @@
       try {
         const saved = localStorage.getItem(LOGO_STORAGE_KEY);
         if (!saved) return;
-        ['header-logo-img', 'portal-logo-img'].forEach(id => {
+        ['header-logo-img', 'portal-logo-img', 'splash-logo-img'].forEach(id => {
           const img = document.getElementById(id);
           if (img) img.src = saved;
         });
@@ -2317,6 +2363,15 @@
     }
 
     // ==================== INICIALIZAÇÃO ====================
+    function hideSplashScreen() {
+      const splash = document.getElementById('splash-screen');
+      if (!splash) return;
+      splash.classList.add('splash-hide');
+      setTimeout(() => {
+        if (splash.parentNode) splash.remove();
+      }, 500);
+    }
+
     window.addEventListener('DOMContentLoaded', () => {
       try {
         loadOrders();
@@ -2330,6 +2385,8 @@
         }
       } catch (e) {
         console.error('Erro na inicialização:', e);
+      } finally {
+        setTimeout(hideSplashScreen, 1500);
       }
     });
   </script>
