@@ -1,38 +1,44 @@
 {
-  "name": "maqcenter-diesel",
-  "version": "1.0.0",
-  "description": "Sistema de OS e Estoque - MaqCenter Diesel",
-  "main": "main.js",
-  "scripts": {
-    "start": "electron .",
-    "dist": "electron-builder --win nsis --publish never"
-  },
-  "devDependencies": {
-    "electron": "^33.0.0",
-    "electron-builder": "^25.1.8"
-  },
-  "build": {
-    "appId": "com.maqcenter.diesel",
-    "productName": "MaqCenter Diesel",
-    "files": [
-      "main.js",
-      "index.html",
-      "package.json"
-    ],
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": ["x64"]
-        }
-      ]
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "MaqCenter Diesel"
-    }
-  }
+"name": "maqcenter-diesel",
+"version": "1.0.0",
+"description": "Sistema de OS e Estoque - MaqCenter Diesel",
+"main": "main.js",
+"scripts": {
+"start": "electron .",
+"dist": "electron-builder --win nsis --publish never"
+},
+"devDependencies": {
+"electron": "^33.0.0",
+"electron-builder": "^25.1.8"
+},
+"build": {
+"appId": "com.maqcenter.diesel",
+"productName": "MaqCenter Diesel",
+"files": [
+"main.js",
+"index.html",
+"package.json"
+],
+"win": {
+"icon": "build/icon.ico",
+"target": [
+{
+"target": "nsis",
+"arch": ["x64"]
+}
+]
+},
+"nsis": {
+"oneClick": false,
+"allowToChangeInstallationDirectory": true,
+"createDesktopShortcut": true,
+"createStartMenuShortcut": true,
+"shortcutName": "MaqCenter Diesel",
+"installerIcon": "build/icon.ico",
+"uninstallerIcon": "build/icon.ico",
+"installerHeaderIcon": "build/icon.ico",
+"installerSidebar": "build/installerSidebar.bmp",
+"installerHeader": "build/installerHeader.bmp"
+}
+}
 }
