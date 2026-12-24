@@ -1,0 +1,1539 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MaqCenter Diesel — Gestão de OS & Acompanhamento</title>
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fonte Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <!-- QRCode.js via CDN (com fallback em SVG caso esteja 100% offline) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            brand: {
+              dark: '#0f1115',
+              panel: '#171a21',
+              card: '#1f232d',
+              border: '#2c3240',
+              gold: '#f5b800',
+              goldDark: '#d49b00',
+              metal: '#9ca3af'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #0f1115;
+      color: #f3f4f6;
+    }
+
+    /* Estilo industrial sutil para a barra de rolagem */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f1115;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2c3240;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #f5b800;
+    }
+
+    /* Regras limpas para impressão da etiqueta da OS */
+    @media print {
+      body * {
+        visibility: hidden !important;
+      }
+      #print-label-area,
+      #print-label-area * {
+        visibility: visible !important;
+      }
+      #print-label-area {
+        position: fixed !important;
+        left: 0 !important;
+        top: 0 !important;
+        width: 100% !important;
+        background: #ffffff !important;
+        color: #000000 !important;
+        padding: 24px !important;
+        border: 2px solid #000000 !important;
+        border-radius: 0 !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-brand-dark text-gray-100 antialiased">
+
+  <!-- Toast / Notificação (substitui alert()) -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Cabeçalho Principal -->
+  <header class="sticky top-0 z-30 bg-brand-panel/95 backdrop-blur border-b border-brand-border">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+      <!-- Logo MaqCenter Diesel -->
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 cursor-pointer" onclick="switchMode('oficina')">
+          <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-brand-gold to-brand-goldDark flex items-center justify-center shadow-lg shadow-amber-500/20 border border-amber-300/40">
+            <!-- Ícone SVG estilizado de engrenagem + bico injetor -->
+            <svg class="w-7 h-7 text-brand-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </div>
+          <div>
+            <div class="text-lg sm:text-xl font-black tracking-tight leading-none">
+              <span class="text-gray-200">MAQ</span><span class="text-brand-gold">CENTER</span>
+              <span class="text-xs font-extrabold tracking-[0.2em] text-gray-300 block mt-0.5">DIESEL</span>
+            </div>
+            <p class="text-[11px] text-gray-400 leading-tight">Especializada em Injeção Diesel</p>
+          </div>
+        </div>
+
+        <!-- Status Offline/Online (mobile) -->
+        <span id="conn-badge-mobile" class="md:hidden inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 text-emerald-300">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span> Online
+        </span>
+      </div>
+
+      <!-- Alternador de Modo + Status + Config Supabase -->
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="conn-badge" class="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 text-emerald-300">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span> Online (Local salvo)
+        </span>
+
+        <div class="flex bg-brand-dark p-1 rounded-xl border border-brand-border">
+          <button id="btn-mode-oficina" onclick="switchMode('oficina')" class="px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition bg-brand-gold text-brand-dark">
+            Painel da Oficina
+          </button>
+          <button id="btn-mode-cliente" onclick="switchMode('cliente')" class="px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition text-gray-300 hover:text-white">
+            Portal do Cliente
+          </button>
+        </div>
+
+        <button onclick="openSupabaseModal()" class="px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl bg-brand-card border border-brand-border hover:border-brand-gold/60 text-gray-200 transition flex items-center gap-1.5" title="Configuração Online (Supabase)">
+          <svg class="w-4 h-4 text-brand-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+            <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+            <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+          </svg>
+          <span class="hidden sm:inline">Online / Supabase</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== MODO 1: PAINEL DA OFICINA ==================== -->
+  <main id="view-oficina" class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- Barra de Ações + Busca Rápida -->
+    <section class="flex flex-col lg:flex-row lg:items-center gap-3 justify-between">
+      <div class="relative flex-1 max-w-2xl">
+        <svg class="w-5 h-5 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input
+          id="search-input"
+          type="text"
+          oninput="renderOSList()"
+          placeholder="Buscar por Nº da OS, Nome do Cliente, CPF ou CNPJ..."
+          class="w-full pl-11 pr-10 py-3 rounded-xl bg-brand-panel border border-brand-border text-sm text-white placeholder-gray-400 focus:outline-none focus:border-brand-gold focus:ring-1 focus:ring-brand-gold transition"
+        />
+        <button id="clear-search-btn" onclick="clearSearch()" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white text-xs font-bold px-1.5 py-0.5 rounded bg-brand-card">
+          Limpar
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button onclick="openOSModal()" class="flex-1 sm:flex-none px-4 py-3 rounded-xl bg-brand-gold hover:bg-brand-goldDark text-brand-dark font-bold text-sm shadow-lg shadow-amber-500/15 transition flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          Nova OS
+        </button>
+
+        <button onclick="exportBackupJSON()" class="px-3.5 py-3 rounded-xl bg-brand-panel hover:bg-brand-card border border-brand-border text-gray-200 font-semibold text-sm transition flex items-center gap-2" title="Baixar backup em JSON">
+          <svg class="w-4 h-4 text-brand-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          Exportar
+        </button>
+
+        <label class="cursor-pointer px-3.5 py-3 rounded-xl bg-brand-panel hover:bg-brand-card border border-brand-border text-gray-200 font-semibold text-sm transition flex items-center gap-2" title="Restaurar backup JSON">
+          <svg class="w-4 h-4 text-brand-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+          Importar
+          <input type="file" accept=".json" class="hidden" onchange="importBackupJSON(event)" />
+        </label>
+      </div>
+    </section>
+
+    <!-- Cards de Resumo -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div onclick="filterByStatus('all')" class="cursor-pointer bg-brand-panel border border-brand-border hover:border-brand-gold/60 rounded-2xl p-4 transition">
+        <p class="text-xs font-medium text-gray-400">Total de OS</p>
+        <p id="stat-total" class="text-2xl sm:text-3xl font-extrabold text-white mt-1">0</p>
+        <p class="text-[11px] text-gray-500 mt-1">Clique para ver todas</p>
+      </div>
+      <div onclick="filterByStatus(3)" class="cursor-pointer bg-brand-panel border border-brand-border hover:border-amber-400/60 rounded-2xl p-4 transition">
+        <p class="text-xs font-medium text-amber-300">Aguardando Aprovação</p>
+        <p id="stat-aprovacao" class="text-2xl sm:text-3xl font-extrabold text-brand-gold mt-1">0</p>
+        <p class="text-[11px] text-gray-500 mt-1">Etapa 3 de 5</p>
+      </div>
+      <div onclick="filterByStatus('service')" class="cursor-pointer bg-brand-panel border border-brand-border hover:border-blue-400/60 rounded-2xl p-4 transition">
+        <p class="text-xs font-medium text-blue-300">Em Serviço</p>
+        <p id="stat-servico" class="text-2xl sm:text-3xl font-extrabold text-blue-400 mt-1">0</p>
+        <p class="text-[11px] text-gray-500 mt-1">Etapas 1, 2 e 4</p>
+      </div>
+      <div onclick="filterByStatus(5)" class="cursor-pointer bg-brand-panel border border-brand-border hover:border-emerald-400/60 rounded-2xl p-4 transition">
+        <p class="text-xs font-medium text-emerald-300">Prontas para Retirada</p>
+        <p id="stat-prontas" class="text-2xl sm:text-3xl font-extrabold text-emerald-400 mt-1">0</p>
+        <p class="text-[11px] text-gray-500 mt-1">Etapa 5 concluída</p>
+      </div>
+    </section>
+
+    <!-- Filtro rápido por etapa -->
+    <section class="flex items-center gap-2 overflow-x-auto pb-1">
+      <button data-filter="all" onclick="filterByStatus('all')" class="filter-chip whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold border border-brand-gold bg-brand-gold/15 text-brand-gold transition">
+        Todas
+      </button>
+      <button data-filter="1" onclick="filterByStatus(1)" class="filter-chip whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold border border-brand-border bg-brand-panel text-gray-300 hover:border-gray-500 transition">
+        1. Recebimento
+      </button>
+      <button data-filter="2" onclick="filterByStatus(2)" class="filter-chip whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold border border-brand-border bg-brand-panel text-gray-300 hover:border-gray-500 transition">
+        2. Limpeza
+      </button>
+      <button data-filter="3" onclick="filterByStatus(3)" class="filter-chip whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold border border-brand-border bg-brand-panel text-gray-300 hover:border-gray-500 transition">
+        3. Aprovação Orçamento
+      </button>
+      <button data-filter="4" onclick="filterByStatus(4)" class="filter-chip whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold border border-brand-border bg-brand-panel text-gray-300 hover:border-gray-500 transition">
+        4. Realização
+      </button>
+      <button data-filter="5" onclick="filterByStatus(5)" class="filter-chip whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold border border-brand-border bg-brand-panel text-gray-300 hover:border-gray-500 transition">
+        5. Finalizado
+      </button>
+    </section>
+
+    <!-- Lista de Ordens de Serviço -->
+    <section id="os-list-container" class="grid grid-cols-1 md:grid-cols-2 gap-4"></section>
+
+    <!-- Estado Vazio -->
+    <section id="os-empty-state" class="hidden bg-brand-panel border border-dashed border-brand-border rounded-2xl p-10 text-center">
+      <p class="text-lg font-bold text-gray-200">Nenhuma OS encontrada</p>
+      <p class="text-sm text-gray-400 mt-1">Tente limpar a busca ou cadastre uma nova Ordem de Serviço.</p>
+      <button onclick="openOSModal()" class="mt-4 px-5 py-2.5 rounded-xl bg-brand-gold text-brand-dark font-bold text-sm hover:bg-brand-goldDark transition">
+        + Cadastrar Nova OS
+      </button>
+    </section>
+  </main>
+
+  <!-- ==================== MODO 2: PORTAL DO CLIENTE ==================== -->
+  <main id="view-cliente" class="hidden max-w-4xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Barra de Consulta Pública (Nº OS + 5 primeiros dígitos CPF/CNPJ) -->
+    <section class="bg-brand-panel border border-brand-border rounded-2xl p-4 sm:p-5">
+      <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+        <span class="w-2.5 h-2.5 rounded-full bg-brand-gold"></span>
+        Consultar Ordem de Serviço
+      </h2>
+      <p class="text-xs text-gray-400 mt-1">
+        Para sua segurança, informe o número da OS e os <strong>5 primeiros dígitos</strong> do CPF ou CNPJ cadastrado (sem pontos e sem traços).
+      </p>
+      <form onsubmit="handlePublicLookup(event)" class="mt-4 grid grid-cols-1 sm:grid-cols-12 gap-3">
+        <input
+          id="lookup-os-num"
+          type="text"
+          placeholder="Nº da OS (ex: OS-2026-001)"
+          class="sm:col-span-6 px-3.5 py-2.5 rounded-xl bg-brand-dark border border-brand-border text-sm text-white placeholder-gray-500 focus:outline-none focus:border-brand-gold"
+        />
+        <input
+          id="lookup-doc-first5"
+          type="text"
+          inputmode="numeric"
+          maxlength="5"
+          oninput="this.value = this.value.replace(/\D/g, '').slice(0, 5)"
+          placeholder="5 primeiros dígitos CPF/CNPJ"
+          class="sm:col-span-4 px-3.5 py-2.5 rounded-xl bg-brand-dark border border-brand-border text-sm font-mono text-white placeholder-gray-500 focus:outline-none focus:border-brand-gold"
+        />
+        <button type="submit" class="sm:col-span-2 px-4 py-2.5 rounded-xl bg-brand-gold hover:bg-brand-goldDark text-brand-dark font-bold text-sm transition">
+          Buscar
+        </button>
+      </form>
+      <div id="lookup-error" class="hidden mt-3 text-xs font-medium text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2"></div>
+    </section>
+
+    <!-- Conteúdo da OS Pública -->
+    <section id="public-os-card" class="space-y-5"></section>
+  </main>
+
+  <!-- Rodapé -->
+  <footer class="max-w-7xl mx-auto px-4 sm:px-6 py-8 mt-8 border-t border-brand-border/60 text-center sm:flex sm:items-center sm:justify-between gap-3 text-xs text-gray-500">
+    <p><strong class="text-gray-300">MaqCenter Diesel</strong> — Especializada em Injeção Diesel • Sistema Offline-First</p>
+    <a href="https://wa.me/5531999032630" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-brand-gold hover:underline font-semibold mt-2 sm:mt-0">
+      WhatsApp: (31) 99903-2630
+    </a>
+  </footer>
+
+  <!-- ==================== MODAL: CADASTRO / EDIÇÃO DE OS ==================== -->
+  <div id="modal-os" class="hidden fixed inset-0 z-40 bg-black/75 backdrop-blur-sm overflow-y-auto p-3 sm:p-6">
+    <div class="max-w-3xl mx-auto bg-brand-panel border border-brand-border rounded-2xl shadow-2xl overflow-hidden my-4">
+      <div class="px-5 py-4 bg-brand-card border-b border-brand-border flex items-center justify-between">
+        <div>
+          <h3 id="modal-os-title" class="text-lg font-extrabold text-white">Nova Ordem de Serviço</h3>
+          <p class="text-xs text-gray-400">Cadastre o cliente e separe os itens em Injetores, Bombas de Alta ou Outros.</p>
+        </div>
+        <button onclick="closeOSModal()" class="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-brand-panel transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <form id="os-form" onsubmit="saveOS(event)" class="p-5 space-y-5">
+        <input type="hidden" id="os-id" />
+
+        <!-- Dados da OS e Cliente -->
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+          <div class="sm:col-span-4">
+            <label class="block text-xs font-semibold text-gray-300 mb-1">Nº da OS *</label>
+            <input id="os-numero" required type="text" class="w-full px-3 py-2.5 rounded-xl bg-brand-dark border border-brand-border text-sm font-bold text-brand-gold focus:outline-none focus:border-brand-gold" />
+          </div>
+          <div class="sm:col-span-8">
+            <label class="block text-xs font-semibold text-gray-300 mb-1">Nome / Razão Social *</label>
+            <input id="os-cliente" required type="text" placeholder="Ex: Transportadora Silva Ltda" class="w-full px-3 py-2.5 rounded-xl bg-brand-dark border border-brand-border text-sm text-white focus:outline-none focus:border-brand-gold" />
+          </div>
+
+          <div class="sm:col-span-3">
+            <label class="block text-xs font-semibold text-gray-300 mb-1">Documento</label>
+            <select id="os-doc-tipo" onchange="applyDocMask()" class="w-full px-3 py-2.5 rounded-xl bg-brand-dark border border-brand-border text-sm text-white focus:outline-none focus:border-brand-gold">
+              <option value="CPF">CPF</option>
+              <option value="CNPJ">CNPJ</option>
+            </select>
+          </div>
+          <div class="sm:col-span-5">
+            <label class="block text-xs font-semibold text-gray-300 mb-1">CPF / CNPJ *</label>
+            <input id="os-doc-num" required type="text" oninput="applyDocMask()" placeholder="000.000.000-00" class="w-full px-3 py-2.5 rounded-xl bg-brand-dark border border-brand-border text-sm text-white focus:outline-none focus:border-brand-gold" />
+          </div>
+          <div class="sm:col-span-4">
+            <label class="block text-xs font-semibold text-gray-300 mb-1">Telefone / WhatsApp</label>
+            <input id="os-telefone" type="text" oninput="applyPhoneMask(this)" placeholder="(31) 99999-9999" class="w-full px-3 py-2.5 rounded-xl bg-brand-dark border border-brand-border text-sm text-white focus:outline-none focus:border-brand-gold" />
+          </div>
+
+          <div class="sm:col-span-5">
+            <label class="block text-xs font-semibold text-gray-300 mb-1">Valor do Orçamento (R$)</label>
+            <input id="os-orcamento" type="number" step="0.01" min="0" placeholder="0.00" class="w-full px-3 py-2.5 rounded-xl bg-brand-dark border border-brand-border text-sm font-bold text-emerald-400 focus:outline-none focus:border-brand-gold" />
+          </div>
+          <div class="sm:col-span-7">
+            <label class="block text-xs font-semibold text-gray-300 mb-1">Etapa Atual</label>
+            <select id="os-status" class="w-full px-3 py-2.5 rounded-xl bg-brand-dark border border-brand-border text-sm text-white focus:outline-none focus:border-brand-gold">
+              <option value="1">1. Recebimento do material</option>
+              <option value="2">2. Limpeza de material</option>
+              <option value="3">3. Aprovação do orçamento</option>
+              <option value="4">4. Realização do serviço</option>
+              <option value="5">5. Pedido finalizado - pronto para retirada</option>
+            </select>
+          </div>
+
+          <div class="sm:col-span-12">
+            <label class="block text-xs font-semibold text-gray-300 mb-1">Observações / Defeito Relatado</label>
+            <textarea id="os-obs" rows="2" placeholder="Ex: Motor falhando em baixa rotação, fumaça preta..." class="w-full px-3 py-2 rounded-xl bg-brand-dark border border-brand-border text-sm text-white focus:outline-none focus:border-brand-gold"></textarea>
+          </div>
+        </div>
+
+        <!-- Endereço do Cliente -->
+        <div class="border border-brand-border rounded-2xl p-4 bg-brand-dark/40 space-y-3">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs font-extrabold uppercase tracking-wider text-brand-gold">Endereço do Cliente</h4>
+            <span id="cep-status" class="text-[11px] text-gray-400"></span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div class="sm:col-span-4 flex gap-1.5">
+              <div class="flex-1">
+                <label class="block text-xs font-semibold text-gray-300 mb-1">CEP</label>
+                <input id="os-cep" type="text" maxlength="9" oninput="applyCepMask(this)" onblur="fetchAddressByCep(false)" placeholder="00000-000" class="w-full px-3 py-2 rounded-xl bg-brand-dark border border-brand-border text-sm text-white focus:outline-none focus:border-brand-gold" />
+              </div>
+              <button type="button" onclick="fetchAddressByCep(true)" class="self-end px-2.5 py-2 rounded-xl bg-brand-card border border-brand-border hover:border-brand-gold text-brand-gold text-xs font-bold transition" title="Buscar endereço pelo CEP (ViaCEP)">
+                Buscar
+              </button>
+            </div>
+            <div class="sm:col-span-8">
+              <label class="block text-xs font-semibold text-gray-300 mb-1">Endereço / Logradouro, Número e Complemento</label>
+              <input id="os-endereco" type="text" placeholder="Ex: Av. JK, 1250 - Galpão 2" class="w-full px-3 py-2 rounded-xl bg-brand-dark border border-brand-border text-sm text-white focus:outline-none focus:border-brand-gold" />
+            </div>
+            <div class="sm:col-span-5">
+              <label class="block text-xs font-semibold text-gray-300 mb-1">Bairro</label>
+              <input id="os-bairro" type="text" placeholder="Ex: Distrito Industrial" class="w-full px-3 py-2 rounded-xl bg-brand-dark border border-brand-border text-sm text-white focus:outline-none focus:border-brand-gold" />
+            </div>
+            <div class="sm:col-span-5">
+              <label class="block text-xs font-semibold text-gray-300 mb-1">Cidade</label>
+              <input id="os-cidade" type="text" placeholder="Ex: Congonhas" class="w-full px-3 py-2 rounded-xl bg-brand-dark border border-brand-border text-sm text-white focus:outline-none focus:border-brand-gold" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-semibold text-gray-300 mb-1">UF</label>
+              <input id="os-uf" type="text" maxlength="2" oninput="this.value = this.value.toUpperCase().replace(/[^A-Z]/g, '')" placeholder="MG" class="w-full px-3 py-2 rounded-xl bg-brand-dark border border-brand-border text-sm font-bold uppercase text-white focus:outline-none focus:border-brand-gold" />
+            </div>
+          </div>
+        </div>
+
+        <!-- 3 Abas de Itens/Peças -->
+        <div class="border border-brand-border rounded-2xl overflow-hidden bg-brand-dark/50">
+          <div class="flex border-b border-brand-border bg-brand-card">
+            <button type="button" data-tab="injetores" onclick="switchItemTab('injetores')" class="item-tab-btn flex-1 py-2.5 px-3 text-xs sm:text-sm font-bold text-brand-gold border-b-2 border-brand-gold transition">
+              Injetores <span id="count-injetores" class="ml-1 text-[11px] bg-brand-gold/20 px-1.5 py-0.5 rounded-full">0</span>
+            </button>
+            <button type="button" data-tab="bombas" onclick="switchItemTab('bombas')" class="item-tab-btn flex-1 py-2.5 px-3 text-xs sm:text-sm font-bold text-gray-400 border-b-2 border-transparent hover:text-gray-200 transition">
+              Bombas de Alta <span id="count-bombas" class="ml-1 text-[11px] bg-brand-panel px-1.5 py-0.5 rounded-full">0</span>
+            </button>
+            <button type="button" data-tab="outros" onclick="switchItemTab('outros')" class="item-tab-btn flex-1 py-2.5 px-3 text-xs sm:text-sm font-bold text-gray-400 border-b-2 border-transparent hover:text-gray-200 transition">
+              Outros <span id="count-outros" class="ml-1 text-[11px] bg-brand-panel px-1.5 py-0.5 rounded-full">0</span>
+            </button>
+          </div>
+
+          <div class="p-4 space-y-3">
+            <!-- Form rápido para adicionar item na aba ativa -->
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <input id="item-nome" type="text" placeholder="Nome / Modelo (ex: Injetor Bosch Common Rail)" class="sm:col-span-5 px-3 py-2 rounded-lg bg-brand-panel border border-brand-border text-xs sm:text-sm text-white focus:outline-none focus:border-brand-gold" />
+              <input id="item-codigo" type="text" placeholder="Código / Série" class="sm:col-span-3 px-3 py-2 rounded-lg bg-brand-panel border border-brand-border text-xs sm:text-sm text-white focus:outline-none focus:border-brand-gold" />
+              <input id="item-qtd" type="number" min="1" value="1" placeholder="Qtd" class="sm:col-span-2 px-3 py-2 rounded-lg bg-brand-panel border border-brand-border text-xs sm:text-sm text-white focus:outline-none focus:border-brand-gold" />
+              <button type="button" onclick="addDraftItem()" class="sm:col-span-2 px-3 py-2 rounded-lg bg-brand-gold text-brand-dark font-bold text-xs sm:text-sm hover:bg-brand-goldDark transition">
+                + Add
+              </button>
+              <input id="item-obs" type="text" placeholder="Observação da peça (opcional, ex: bico travado, falta porca)" class="sm:col-span-12 px-3 py-2 rounded-lg bg-brand-panel border border-brand-border text-xs text-white focus:outline-none focus:border-brand-gold" />
+            </div>
+
+            <!-- Lista de itens adicionados na aba ativa -->
+            <div id="draft-items-list" class="space-y-2 max-h-48 overflow-y-auto"></div>
+          </div>
+        </div>
+
+        <!-- Botões do Modal -->
+        <div class="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2 pt-2 border-t border-brand-border">
+          <button type="button" onclick="closeOSModal()" class="px-4 py-2.5 rounded-xl bg-brand-card border border-brand-border text-gray-300 font-semibold text-sm hover:bg-brand-border/60 transition">
+            Cancelar
+          </button>
+          <button type="submit" class="px-6 py-2.5 rounded-xl bg-brand-gold hover:bg-brand-goldDark text-brand-dark font-extrabold text-sm shadow-lg shadow-amber-500/15 transition">
+            Salvar Ordem de Serviço
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: QR CODE / LINK / IMPRESSÃO ==================== -->
+  <div id="modal-qr" class="hidden fixed inset-0 z-40 bg-black/75 backdrop-blur-sm overflow-y-auto p-3 sm:p-6">
+    <div class="max-w-lg mx-auto bg-brand-panel border border-brand-border rounded-2xl shadow-2xl overflow-hidden my-8">
+      <div class="px-5 py-4 bg-brand-card border-b border-brand-border flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-extrabold text-white">QR Code & Link do Cliente</h3>
+          <p id="qr-subtitle" class="text-xs text-brand-gold font-semibold">OS</p>
+        </div>
+        <button onclick="closeQRModal()" class="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-brand-panel transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <!-- Área que também será impressa como etiqueta -->
+        <div id="print-label-area" class="bg-white text-black rounded-2xl p-5 flex flex-col items-center text-center shadow-inner">
+          <p class="font-black text-lg tracking-tight leading-none">MAQ<span class="text-amber-600">CENTER</span> DIESEL</p>
+          <p class="text-[11px] font-medium text-gray-600 mb-3">Especializada em Injeção Diesel • (31) 99903-2630</p>
+          <div id="qrcode-box" class="p-2 bg-white border border-gray-200 rounded-xl"></div>
+          <p id="label-os-num" class="mt-3 text-base font-black tracking-wide"></p>
+          <p id="label-cliente" class="text-xs font-bold text-gray-800"></p>
+          <p id="label-doc" class="text-[11px] font-mono font-bold text-gray-700 mt-0.5"></p>
+          <p id="label-endereco" class="text-[10px] text-gray-600 mt-0.5 max-w-[260px]"></p>
+          <p id="label-data" class="text-[11px] text-gray-500 mt-0.5"></p>
+          <p class="text-[10px] text-gray-500 mt-2">Aponte a câmera para acompanhar o status do serviço.</p>
+        </div>
+
+        <!-- Link único -->
+        <div>
+          <label class="block text-xs font-semibold text-gray-400 mb-1">Link direto de acompanhamento:</label>
+          <div class="flex gap-2">
+            <input id="qr-link-input" readonly type="text" class="flex-1 px-3 py-2 rounded-xl bg-brand-dark border border-brand-border text-xs text-gray-200 select-all" />
+            <button onclick="copyQRLink()" class="px-3.5 py-2 rounded-xl bg-brand-card border border-brand-border hover:border-brand-gold text-xs font-bold text-brand-gold transition">
+              Copiar
+            </button>
+          </div>
+        </div>
+
+        <!-- Ações rápidas -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <button onclick="sendWhatsAppLink()" class="px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition flex items-center justify-center gap-1.5">
+            WhatsApp
+          </button>
+          <button onclick="window.print()" class="px-3 py-2.5 rounded-xl bg-brand-card border border-brand-border hover:border-gray-400 text-gray-100 font-bold text-xs transition flex items-center justify-center gap-1.5">
+            Imprimir Etiqueta
+          </button>
+          <button onclick="previewAsClientFromQR()" class="px-3 py-2.5 rounded-xl bg-brand-gold hover:bg-brand-goldDark text-brand-dark font-bold text-xs transition flex items-center justify-center gap-1.5">
+            Ver como Cliente
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CONFIGURAÇÃO SUPABASE ==================== -->
+  <div id="modal-supabase" class="hidden fixed inset-0 z-40 bg-black/75 backdrop-blur-sm overflow-y-auto p-3 sm:p-6">
+    <div class="max-w-2xl mx-auto bg-brand-panel border border-brand-border rounded-2xl shadow-2xl overflow-hidden my-6">
+      <div class="px-5 py-4 bg-brand-card border-b border-brand-border flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-extrabold text-white">Integração Online (Supabase + Netlify)</h3>
+          <p class="text-xs text-gray-400">Deixe pronto para quando quiser sincronizar as OS na nuvem.</p>
+        </div>
+        <button onclick="closeSupabaseModal()" class="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-brand-panel transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <div class="bg-amber-500/10 border border-brand-gold/30 rounded-xl p-3 text-xs text-amber-200 leading-relaxed">
+          Atualmente o sistema está salvando tudo de forma <strong>100% offline</strong> no navegador (<code class="font-mono">localStorage</code>). Quando você publicar no <strong>Netlify</strong>, basta colar suas chaves do <strong>Supabase</strong> abaixo e rodar o SQL no painel deles.
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs font-semibold text-gray-300 mb-1">SUPABASE_URL</label>
+            <input id="supa-url" type="text" placeholder="https://seu-projeto.supabase.co" class="w-full px-3 py-2.5 rounded-xl bg-brand-dark border border-brand-border text-sm text-white focus:outline-none focus:border-brand-gold" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-gray-300 mb-1">SUPABASE_ANON_KEY</label>
+            <input id="supa-key" type="text" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." class="w-full px-3 py-2.5 rounded-xl bg-brand-dark border border-brand-border text-sm text-white focus:outline-none focus:border-brand-gold" />
+          </div>
+          <button onclick="saveSupabaseConfig()" class="px-4 py-2 rounded-xl bg-brand-gold text-brand-dark font-bold text-xs hover:bg-brand-goldDark transition">
+            Salvar Credenciais Localmente
+          </button>
+        </div>
+
+        <div class="pt-3 border-t border-brand-border">
+          <div class="flex items-center justify-between mb-2">
+            <label class="text-xs font-bold text-gray-200">SQL das Tabelas (copie e cole no SQL Editor do Supabase):</label>
+            <button onclick="copySQL()" class="px-3 py-1 rounded-lg bg-brand-card border border-brand-border hover:border-brand-gold text-brand-gold font-bold text-xs transition">
+              Copiar SQL das Tabelas
+            </button>
+          </div>
+          <pre id="supabase-sql" class="bg-brand-dark border border-brand-border rounded-xl p-3 text-[11px] text-emerald-300 overflow-x-auto leading-relaxed font-mono">CREATE TABLE ordens_servico (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  numero_os text UNIQUE NOT NULL,
+  tipo_documento text NOT NULL CHECK (tipo_documento IN ('CPF', 'CNPJ')),
+  documento text NOT NULL,
+  cliente_nome text NOT NULL,
+  telefone text,
+  cep text,
+  endereco text,
+  bairro text,
+  cidade text,
+  uf text,
+  valor_orcamento numeric(12,2) DEFAULT 0,
+  status_etapa int NOT NULL DEFAULT 1 CHECK (status_etapa BETWEEN 1 AND 5),
+  observacoes text,
+  data_entrada timestamptz DEFAULT now(),
+  data_atualizacao timestamptz DEFAULT now()
+);
+
+CREATE TABLE os_itens (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  os_id uuid NOT NULL REFERENCES ordens_servico(id) ON DELETE CASCADE,
+  categoria text NOT NULL CHECK (categoria IN ('injetores', 'bombas', 'outros')),
+  nome_produto text NOT NULL,
+  codigo text,
+  quantidade int NOT NULL DEFAULT 1,
+  observacao text
+);
+
+CREATE INDEX idx_os_numero ON ordens_servico(numero_os);
+CREATE INDEX idx_os_documento ON ordens_servico(documento);</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== JAVASCRIPT PRINCIPAL ==================== -->
+  <script>
+    const STORAGE_KEY = 'maqcenter_diesel_os_v1';
+    const SUPA_KEY = 'maqcenter_diesel_supabase_v1';
+    const WHATSAPP_OFICINA = '5531999032630';
+
+    const STATUS_STEPS = [
+      { id: 1, label: 'Recebimento do material', short: 'Recebimento', color: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
+      { id: 2, label: 'Limpeza de material', short: 'Limpeza', color: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' },
+      { id: 3, label: 'Aprovação do orçamento', short: 'Aprovação', color: 'bg-amber-500/15 text-brand-gold border-brand-gold/40' },
+      { id: 4, label: 'Realização do serviço', short: 'Em serviço', color: 'bg-blue-500/15 text-blue-300 border-blue-500/30' },
+      { id: 5, label: 'Pedido finalizado - pronto para retirada', short: 'Finalizado', color: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' }
+    ];
+
+    // Estado da aplicação
+    let orders = [];
+    let currentFilter = 'all';
+    let currentItemTab = 'injetores';
+    let draftItems = { injetores: [], bombas: [], outros: [] };
+    let activeQROrder = null;
+    let currentPublicOrderId = null;
+
+    // Dados de exemplo iniciais (caso localStorage esteja vazio)
+    const SEED_ORDERS = [
+      {
+        id: 'seed-1',
+        numero_os: 'OS-2026-001',
+        cliente_nome: 'Transportadora Vale do Aço Ltda',
+        tipo_documento: 'CNPJ',
+        documento: '12.345.678/0001-90',
+        telefone: '(31) 98812-4455',
+        cep: '36415-000',
+        endereco: 'Av. Júlia Kubitschek, 840 - Galpão B',
+        bairro: 'Praia',
+        cidade: 'Congonhas',
+        uf: 'MG',
+        valor_orcamento: 3450.00,
+        status_etapa: 3,
+        observacoes: 'Caminhão Mercedes Atego perdendo força na subida e fumaça branca na partida.',
+        data_entrada: '2026-12-20T09:30:00',
+        data_atualizacao: '2026-12-23T14:20:00',
+        itens: {
+          injetores: [
+            { nome: 'Injetor Bosch Common Rail', codigo: '0445120007', quantidade: 4, observacao: 'Teste de vazão e retorno' }
+          ],
+          bombas: [],
+          outros: [
+            { nome: 'Jogo de Canos de Alta Pressão', codigo: 'CR-KIT-445', quantidade: 1, observacao: 'Substituir arruelas de vedação' }
+          ]
+        }
+      },
+      {
+        id: 'seed-2',
+        numero_os: 'OS-2026-002',
+        cliente_nome: 'Carlos Eduardo Mendonça',
+        tipo_documento: 'CPF',
+        documento: '123.456.789-01',
+        telefone: '(31) 99741-2230',
+        cep: '36400-000',
+        endereco: 'Rua Marechal Floriano, 215',
+        bairro: 'Centro',
+        cidade: 'Conselheiro Lafaiete',
+        uf: 'MG',
+        valor_orcamento: 4890.00,
+        status_etapa: 4,
+        observacoes: 'Bomba de alta pressão apresentando limalha no filtro de combustível.',
+        data_entrada: '2026-12-18T08:15:00',
+        data_atualizacao: '2026-12-24T10:00:00',
+        itens: {
+          injetores: [],
+          bombas: [
+            { nome: 'Bomba de Alta Pressão Delphi', codigo: '28234801 / HP0', quantidade: 1, observacao: 'Revisão completa em bancada' }
+          ],
+          outros: [
+            { nome: 'Flauta Common Rail com Sensor', codigo: 'FL-9921-D', quantidade: 1, observacao: 'Limpeza ultrassônica' }
+          ]
+        }
+      },
+      {
+        id: 'seed-3',
+        numero_os: 'OS-2026-003',
+        cliente_nome: 'Mineração Serra Dourada ME',
+        tipo_documento: 'CNPJ',
+        documento: '45.987.654/0001-32',
+        telefone: '(31) 99105-7788',
+        cep: '36420-000',
+        endereco: 'Rodovia BR-040, Km 608',
+        bairro: 'Distrito Industrial',
+        cidade: 'Ouro Branco',
+        uf: 'MG',
+        valor_orcamento: 6200.00,
+        status_etapa: 5,
+        observacoes: 'Revisão preventiva da linha diesel completa de Hilux / Denso.',
+        data_entrada: '2026-12-15T11:00:00',
+        data_atualizacao: '2026-12-24T13:45:00',
+        itens: {
+          injetores: [
+            { nome: 'Injetor Denso G2', codigo: '095000-5471', quantidade: 4, observacao: 'Calibrado e codificado' }
+          ],
+          bombas: [
+            { nome: 'Bomba de Alta Denso HP3', codigo: '294000-0621', quantidade: 1, observacao: 'Troca de reparo e válvula SCV' }
+          ],
+          outros: [
+            { nome: 'Válvula SCV (Reguladora)', codigo: 'SCV-294200', quantidade: 1, observacao: 'Peça nova original' }
+          ]
+        }
+      }
+    ];
+
+    // ==================== INICIALIZAÇÃO ====================
+    window.onload = () => {
+      loadOrders();
+      updateConnectionBadge();
+      window.addEventListener('online', updateConnectionBadge);
+      window.addEventListener('offline', updateConnectionBadge);
+
+      // Verifica se foi aberto via link direto (#os=OS-2026-001)
+      const hash = window.location.hash;
+      if (hash && hash.startsWith('#os=')) {
+        const osNum = decodeURIComponent(hash.replace('#os=', '').trim());
+        const found = orders.find(o => o.numero_os.toLowerCase() === osNum.toLowerCase());
+        if (found) {
+          currentPublicOrderId = found.id;
+          switchMode('cliente');
+          return;
+        }
+      }
+
+      renderAll();
+    };
+
+    function updateConnectionBadge() {
+      const online = navigator.onLine;
+      const cls = online
+        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+        : 'border-amber-500/40 bg-amber-500/10 text-amber-300';
+      const dot = online ? 'bg-emerald-400' : 'bg-amber-400';
+      const label = online ? 'Online (Salvo Local)' : 'Offline (Salvo Local)';
+
+      const desktop = document.getElementById('conn-badge');
+      const mobile = document.getElementById('conn-badge-mobile');
+      if (desktop) {
+        desktop.className = `hidden md:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full border ${cls}`;
+        desktop.innerHTML = `<span class="w-2 h-2 rounded-full ${dot}"></span> ${label}`;
+      }
+      if (mobile) {
+        mobile.className = `md:hidden inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border ${cls}`;
+        mobile.innerHTML = `<span class="w-2 h-2 rounded-full ${dot}"></span> ${online ? 'Online' : 'Offline'}`;
+      }
+    }
+
+    function loadOrders() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          orders = JSON.parse(raw);
+        } else {
+          orders = JSON.parse(JSON.stringify(SEED_ORDERS));
+          persistOrders();
+        }
+      } catch (e) {
+        orders = JSON.parse(JSON.stringify(SEED_ORDERS));
+        showToast('Não foi possível ler o cache local. Carregados dados de exemplo.', 'error');
+      }
+    }
+
+    function persistOrders() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
+      } catch (e) {
+        showToast('Erro ao salvar no navegador (localStorage cheio?).', 'error');
+      }
+    }
+
+    // ==================== NOTIFICAÇÕES (TOAST) ====================
+    function showToast(msg, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const styles = type === 'error'
+        ? 'bg-red-950/95 border-red-500/50 text-red-100'
+        : type === 'info'
+        ? 'bg-brand-card border-brand-gold/50 text-gray-100'
+        : 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100';
+
+      el.className = `pointer-events-auto border px-4 py-3 rounded-xl shadow-xl text-xs sm:text-sm font-semibold transition-all duration-300 ${styles}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    // ==================== ALTERNÂNCIA DE MODO ====================
+    function switchMode(mode) {
+      const viewOficina = document.getElementById('view-oficina');
+      const viewCliente = document.getElementById('view-cliente');
+      const btnOficina = document.getElementById('btn-mode-oficina');
+      const btnCliente = document.getElementById('btn-mode-cliente');
+
+      if (mode === 'cliente') {
+        viewOficina.classList.add('hidden');
+        viewCliente.classList.remove('hidden');
+        btnCliente.className = 'px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition bg-brand-gold text-brand-dark';
+        btnOficina.className = 'px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition text-gray-300 hover:text-white';
+        if (!currentPublicOrderId && orders.length > 0) {
+          currentPublicOrderId = orders[0].id;
+        }
+        renderPublicOS();
+      } else {
+        viewCliente.classList.add('hidden');
+        viewOficina.classList.remove('hidden');
+        btnOficina.className = 'px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition bg-brand-gold text-brand-dark';
+        btnCliente.className = 'px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition text-gray-300 hover:text-white';
+        renderAll();
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // ==================== RENDERIZAÇÃO OFICINA ====================
+    function renderAll() {
+      updateStats();
+      renderOSList();
+    }
+
+    function updateStats() {
+      document.getElementById('stat-total').textContent = orders.length;
+      document.getElementById('stat-aprovacao').textContent = orders.filter(o => o.status_etapa === 3).length;
+      document.getElementById('stat-servico').textContent = orders.filter(o => [1, 2, 4].includes(o.status_etapa)).length;
+      document.getElementById('stat-prontas').textContent = orders.filter(o => o.status_etapa === 5).length;
+    }
+
+    function filterByStatus(status) {
+      currentFilter = status;
+      document.querySelectorAll('.filter-chip').forEach(btn => {
+        const match = String(btn.dataset.filter) === String(status);
+        btn.className = match
+          ? 'filter-chip whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold border border-brand-gold bg-brand-gold/15 text-brand-gold transition'
+          : 'filter-chip whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold border border-brand-border bg-brand-panel text-gray-300 hover:border-gray-500 transition';
+      });
+      renderOSList();
+    }
+
+    function clearSearch() {
+      document.getElementById('search-input').value = '';
+      renderOSList();
+    }
+
+        // Busca por OS, Nome, CPF/CNPJ, Cidade/Bairro ou código de peça
+        if (!query) return true;
+        const docDigits = (o.documento || '').replace(/\D/g, '');
+        const allItems = [
+          ...(o.itens?.injetores || []),
+          ...(o.itens?.bombas || []),
+          ...(o.itens?.outros || [])
+        ];
+        const matchesItem = allItems.some(it =>
+          (it.codigo || '').toLowerCase().includes(query) ||
+          (it.nome || '').toLowerCase().includes(query)
+        );
+        return (
+          o.numero_os.toLowerCase().includes(query) ||
+          o.cliente_nome.toLowerCase().includes(query) ||
+          o.documento.toLowerCase().includes(query) ||
+          (o.cidade || '').toLowerCase().includes(query) ||
+          (o.bairro || '').toLowerCase().includes(query) ||
+          (o.endereco || '').toLowerCase().includes(query) ||
+          (queryDigits.length > 0 && docDigits.includes(queryDigits)) ||
+          matchesItem
+        );
+      });
+
+      if (filtered.length === 0) {
+        container.innerHTML = '';
+        emptyState.classList.remove('hidden');
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+      container.innerHTML = filtered.map(o => {
+        const step = STATUS_STEPS.find(s => s.id === o.status_etapa) || STATUS_STEPS[0];
+        const countInj = (o.itens?.injetores || []).length;
+        const countBmb = (o.itens?.bombas || []).length;
+        const countOut = (o.itens?.outros || []).length;
+        const valorFormatado = formatCurrency(o.valor_orcamento);
+
+        return `
+          <article class="bg-brand-panel border border-brand-border hover:border-brand-gold/50 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 transition shadow-lg shadow-black/20">
+            <div class="space-y-3">
+              <!-- Topo do Card -->
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <span class="inline-block text-xs font-black tracking-wide text-brand-gold bg-brand-gold/10 border border-brand-gold/30 px-2.5 py-0.5 rounded-lg">
+                    ${escapeHtml(o.numero_os)}
+                  </span>
+                  <h3 class="text-base sm:text-lg font-bold text-white mt-1.5 leading-snug">
+                    ${escapeHtml(o.cliente_nome)}
+                  </h3>
+                  <p class="text-xs text-gray-400 mt-0.5">
+                    ${o.tipo_documento}: <span class="text-gray-200 font-medium">${escapeHtml(o.documento)}</span>
+                    ${o.telefone ? ` • ${escapeHtml(o.telefone)}` : ''}
+                  </p>
+                  ${(o.cidade || o.bairro || o.endereco) ? `
+                    <p class="text-[11px] text-gray-500 mt-0.5">
+                      ${[o.bairro, o.cidade ? (o.uf ? `${o.cidade}/${o.uf}` : o.cidade) : ''].filter(Boolean).map(escapeHtml).join(' • ')}
+                    </p>
+                  ` : ''}
+                </div>
+                <span class="shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full border ${step.color}">
+                  ${step.id}/5 • ${step.short}
+                </span>
+              </div>
+
+              <!-- Resumo das 3 categorias + Orçamento -->
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="px-2.5 py-1 rounded-lg bg-brand-card border border-brand-border text-gray-300">
+                  Injetores: <strong class="text-white">${countInj}</strong>
+                </span>
+                <span class="px-2.5 py-1 rounded-lg bg-brand-card border border-brand-border text-gray-300">
+                  Bombas: <strong class="text-white">${countBmb}</strong>
+                </span>
+                <span class="px-2.5 py-1 rounded-lg bg-brand-card border border-brand-border text-gray-300">
+                  Outros: <strong class="text-white">${countOut}</strong>
+                </span>
+                <span class="ml-auto font-extrabold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1 rounded-lg">
+                  ${valorFormatado}
+                </span>
+              </div>
+
+              <!-- Barra visual das 5 etapas -->
+              <div class="space-y-1">
+                <div class="grid grid-cols-5 gap-1">
+                  ${STATUS_STEPS.map(s => `
+                    <div class="h-1.5 rounded-full ${s.id <= o.status_etapa ? (o.status_etapa === 5 ? 'bg-emerald-400' : 'bg-brand-gold') : 'bg-brand-border'}"></div>
+                  `).join('')}
+                </div>
+                <p class="text-[11px] text-gray-400">
+                  Etapa atual: <strong class="text-gray-200">${step.label}</strong>
+                </p>
+              </div>
+            </div>
+
+            <!-- Ações do Card -->
+            <div class="flex flex-wrap items-center gap-2 pt-3 border-t border-brand-border/70">
+              ${o.status_etapa < 5 ? `
+                <button onclick="advanceStatus('${o.id}')" class="px-3 py-2 rounded-xl bg-brand-gold hover:bg-brand-goldDark text-brand-dark font-bold text-xs transition flex items-center gap-1">
+                  Avançar Etapa →
+                </button>
+              ` : `
+                <span class="px-3 py-2 rounded-xl bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-bold text-xs">
+                  ✓ Pronta p/ Retirada
+                </span>
+              `}
+              <button onclick="openQRModal('${o.id}')" class="px-3 py-2 rounded-xl bg-brand-card hover:bg-brand-border border border-brand-border text-brand-gold font-bold text-xs transition">
+                QR Code / Link
+              </button>
+              <button onclick="openOSModal('${o.id}')" class="px-3 py-2 rounded-xl bg-brand-card hover:bg-brand-border border border-brand-border text-gray-200 font-semibold text-xs transition">
+                Editar / Itens
+              </button>
+              <button onclick="deleteOS('${o.id}')" class="ml-auto px-2.5 py-2 rounded-xl text-gray-500 hover:text-red-400 hover:bg-red-500/10 text-xs font-semibold transition" title="Excluir OS">
+                Excluir
+              </button>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function advanceStatus(id) {
+      const idx = orders.findIndex(o => o.id === id);
+      if (idx === -1) return;
+      if (orders[idx].status_etapa < 5) {
+        orders[idx].status_etapa += 1;
+        orders[idx].data_atualizacao = new Date().toISOString();
+        persistOrders();
+        renderAll();
+        const step = STATUS_STEPS.find(s => s.id === orders[idx].status_etapa);
+        showToast(`${orders[idx].numero_os} avançou para: ${step.label}`);
+      }
+    }
+
+    function deleteOS(id) {
+      const o = orders.find(item => item.id === id);
+      if (!o) return;
+      orders = orders.filter(item => item.id !== id);
+      persistOrders();
+      renderAll();
+      showToast(`OS ${o.numero_os} removida.`, 'info');
+    }
+
+    // ==================== MODAL DE CADASTRO / EDIÇÃO ====================
+    function generateNextOSNumber() {
+      const year = new Date().getFullYear();
+      const maxNum = orders.reduce((acc, o) => {
+        const match = (o.numero_os || '').match(/(\d+)$/);
+        return match ? Math.max(acc, parseInt(match[1], 10)) : acc;
+      }, 0);
+      return `OS-${year}-${String(maxNum + 1).padStart(3, '0')}`;
+    }
+
+    function openOSModal(editId = null) {
+      const modal = document.getElementById('modal-os');
+      const title = document.getElementById('modal-os-title');
+      document.getElementById('os-form').reset();
+
+      if (editId) {
+        const o = orders.find(item => item.id === editId);
+        if (!o) return;
+        title.textContent = `Editar ${o.numero_os}`;
+        document.getElementById('os-id').value = o.id;
+        document.getElementById('os-numero').value = o.numero_os;
+        document.getElementById('os-cliente').value = o.cliente_nome;
+        document.getElementById('os-doc-tipo').value = o.tipo_documento;
+        document.getElementById('os-doc-num').value = o.documento;
+        document.getElementById('os-telefone').value = o.telefone || '';
+        document.getElementById('os-cep').value = o.cep || '';
+        document.getElementById('os-endereco').value = o.endereco || '';
+        document.getElementById('os-bairro').value = o.bairro || '';
+        document.getElementById('os-cidade').value = o.cidade || '';
+        document.getElementById('os-uf').value = o.uf || '';
+        document.getElementById('os-orcamento').value = o.valor_orcamento || '';
+        document.getElementById('os-status').value = o.status_etapa;
+        document.getElementById('os-obs').value = o.observacoes || '';
+        draftItems = JSON.parse(JSON.stringify(o.itens || { injetores: [], bombas: [], outros: [] }));
+      } else {
+        title.textContent = 'Nova Ordem de Serviço';
+        document.getElementById('os-id').value = '';
+        document.getElementById('os-numero').value = generateNextOSNumber();
+        document.getElementById('os-doc-tipo').value = 'CPF';
+        document.getElementById('os-status').value = '1';
+        draftItems = { injetores: [], bombas: [], outros: [] };
+      }
+      document.getElementById('cep-status').textContent = '';
+      document.getElementById('modal-os').classList.add('hidden');
+    }
+
+    function switchItemTab(tab) {
+      currentItemTab = tab;
+      document.querySelectorAll('.item-tab-btn').forEach(btn => {
+        const active = btn.dataset.tab === tab;
+        btn.className = active
+          ? 'item-tab-btn flex-1 py-2.5 px-3 text-xs sm:text-sm font-bold text-brand-gold border-b-2 border-brand-gold transition'
+          : 'item-tab-btn flex-1 py-2.5 px-3 text-xs sm:text-sm font-bold text-gray-400 border-b-2 border-transparent hover:text-gray-200 transition';
+      });
+      const placeholders = {
+        injetores: 'Nome / Modelo (ex: Injetor Bosch Common Rail)',
+        bombas: 'Modelo da Bomba (ex: Bomba de Alta Delphi HP0)',
+        outros: 'Produto (ex: Flauta Common Rail, Cano, Sensor)'
+      };
+      document.getElementById('item-nome').placeholder = placeholders[tab];
+      renderDraftItems();
+    }
+
+    function addDraftItem() {
+      const nome = document.getElementById('item-nome').value.trim();
+      const codigo = document.getElementById('item-codigo').value.trim();
+      const quantidade = parseInt(document.getElementById('item-qtd').value, 10) || 1;
+      const observacao = document.getElementById('item-obs').value.trim();
+
+      if (!nome) {
+        showToast('Informe o nome ou modelo da peça.', 'error');
+        return;
+      }
+
+      draftItems[currentItemTab].push({ nome, codigo, quantidade, observacao });
+      document.getElementById('item-nome').value = '';
+      document.getElementById('item-codigo').value = '';
+      document.getElementById('item-qtd').value = '1';
+      document.getElementById('item-obs').value = '';
+      renderDraftItems();
+    }
+
+    function removeDraftItem(tab, index) {
+      draftItems[tab].splice(index, 1);
+      renderDraftItems();
+    }
+
+    function renderDraftItems() {
+      document.getElementById('count-injetores').textContent = draftItems.injetores.length;
+      document.getElementById('count-bombas').textContent = draftItems.bombas.length;
+      document.getElementById('count-outros').textContent = draftItems.outros.length;
+
+      const list = document.getElementById('draft-items-list');
+      const items = draftItems[currentItemTab];
+
+      if (items.length === 0) {
+        list.innerHTML = `<p class="text-xs text-gray-500 text-center py-4">Nenhuma peça adicionada nesta aba ainda.</p>`;
+        return;
+      }
+
+      list.innerHTML = items.map((it, idx) => `
+        <div class="flex items-start justify-between gap-3 bg-brand-panel border border-brand-border rounded-xl px-3 py-2.5">
+          <div class="text-xs">
+            <p class="font-bold text-white">${escapeHtml(it.nome)} <span class="text-brand-gold font-semibold">×${it.quantidade}</span></p>
+            <p class="text-gray-400 mt-0.5">
+              ${it.codigo ? `Código: <span class="text-gray-200 font-mono">${escapeHtml(it.codigo)}</span>` : 'Sem código informado'}
+              ${it.observacao ? ` • ${escapeHtml(it.observacao)}` : ''}
+            </p>
+          </div>
+          <button type="button" onclick="removeDraftItem('${currentItemTab}', ${idx})" class="text-gray-500 hover:text-red-400 text-xs font-bold px-2 py-1 rounded">
+            Remover
+          </button>
+        </div>
+      `).join('');
+    }
+
+    function saveOS(event) {
+      event.preventDefault();
+      const id = document.getElementById('os-id').value;
+      const tipo = document.getElementById('os-doc-tipo').value;
+      const docNum = document.getElementById('os-doc-num').value.trim();
+      const docDigits = docNum.replace(/\D/g, '');
+
+      // Validação básica de dígitos CPF (11) / CNPJ (14)
+      if ((tipo === 'CPF' && docDigits.length !== 11) || (tipo === 'CNPJ' && docDigits.length !== 14)) {
+        showToast(`${tipo} incompleto. Verifique os dígitos digitados.`, 'error');
+        return;
+      }
+
+      const payload = {
+        id: id || `os-${Date.now()}`,
+        numero_os: document.getElementById('os-numero').value.trim(),
+        cliente_nome: document.getElementById('os-cliente').value.trim(),
+        tipo_documento: tipo,
+        documento: docNum,
+        telefone: document.getElementById('os-telefone').value.trim(),
+        cep: document.getElementById('os-cep').value.trim(),
+        endereco: document.getElementById('os-endereco').value.trim(),
+        bairro: document.getElementById('os-bairro').value.trim(),
+        cidade: document.getElementById('os-cidade').value.trim(),
+        uf: document.getElementById('os-uf').value.trim().toUpperCase(),
+        valor_orcamento: parseFloat(document.getElementById('os-orcamento').value) || 0,
+        status_etapa: parseInt(document.getElementById('os-status').value, 10) || 1,
+        observacoes: document.getElementById('os-obs').value.trim(),
+        data_atualizacao: new Date().toISOString(),
+        itens: JSON.parse(JSON.stringify(draftItems))
+      };
+
+      if (id) {
+        const idx = orders.findIndex(o => o.id === id);
+        if (idx !== -1) {
+          payload.data_entrada = orders[idx].data_entrada;
+          orders[idx] = payload;
+        }
+        showToast(`OS ${payload.numero_os} atualizada!`);
+      } else {
+        payload.data_entrada = new Date().toISOString();
+        orders.unshift(payload);
+        showToast(`OS ${payload.numero_os} cadastrada com sucesso!`);
+      }
+
+      persistOrders();
+      closeOSModal();
+      renderAll();
+    }
+
+    // ==================== MÁSCARAS ====================
+    function applyDocMask() {
+      const tipo = document.getElementById('os-doc-tipo').value;
+      const input = document.getElementById('os-doc-num');
+      let v = input.value.replace(/\D/g, '');
+
+      if (tipo === 'CPF') {
+        v = v.slice(0, 11);
+        v = v.replace(/(\d{3})(\d)/, '$1.$2');
+        v = v.replace(/(\d{3})(\d)/, '$1.$2');
+        v = v.replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+        input.placeholder = '000.000.000-00';
+      } else {
+        v = v.slice(0, 14);
+        v = v.replace(/^(\d{2})(\d)/, '$1.$2');
+        v = v.replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3');
+        v = v.replace(/\.(\d{3})(\d)/, '.$1/$2');
+        v = v.replace(/(\d{4})(\d)/, '$1-$2');
+        input.placeholder = '00.000.000/0001-00';
+      }
+      input.value = v;
+    }
+
+    function applyPhoneMask(input) {
+      let v = input.value.replace(/\D/g, '').slice(0, 11);
+      if (v.length > 10) {
+        v = v.replace(/^(\d{2})(\d{5})(\d{4})/, '($1) $2-$3');
+      } else if (v.length > 5) {
+        v = v.replace(/^(\d{2})(\d{4})(\d{0,4})/, '($1) $2-$3');
+      } else if (v.length > 2) {
+        v = v.replace(/^(\d{2})(\d{0,5})/, '($1) $2');
+      }
+      input.value = v;
+    }
+
+    function applyCepMask(input) {
+      let v = input.value.replace(/\D/g, '').slice(0, 8);
+      if (v.length > 5) {
+        v = v.replace(/^(\d{5})(\d{1,3})/, '$1-$2');
+      }
+      input.value = v;
+    }
+
+    // Busca automática via ViaCEP (falha silenciosamente quando offline)
+    async function fetchAddressByCep(isManual) {
+      const cepInput = document.getElementById('os-cep');
+      const statusEl = document.getElementById('cep-status');
+      const cepDigits = (cepInput.value || '').replace(/\D/g, '');
+      if (cepDigits.length !== 8) {
+        if (isManual) showToast('Informe um CEP com 8 dígitos.', 'error');
+        return;
+      }
+      if (!navigator.onLine) {
+        statusEl.textContent = 'Offline — preencha o endereço manualmente.';
+        return;
+      }
+      statusEl.textContent = 'Buscando CEP...';
+      try {
+        const res = await fetch(`https://viacep.com.br/ws/${cepDigits}/json/`);
+        if (!res.ok) throw new Error('Falha na consulta');
+        const data = await res.json();
+        if (data.erro) {
+          statusEl.textContent = 'CEP não encontrado.';
+          return;
+        }
+        if (data.logradouro && !document.getElementById('os-endereco').value.trim()) {
+          document.getElementById('os-endereco').value = data.logradouro;
+        }
+        if (data.bairro) document.getElementById('os-bairro').value = data.bairro;
+        if (data.localidade) document.getElementById('os-cidade').value = data.localidade;
+        if (data.uf) document.getElementById('os-uf').value = data.uf;
+        statusEl.textContent = 'Endereço preenchido!';
+      } catch (e) {
+        statusEl.textContent = 'Sem conexão com ViaCEP.';
+      }
+    }
+
+    // Exibe apenas os 5 primeiros dígitos numéricos limpos (sem pontos e sem traços)
+    function maskDocumentPublic(tipo, doc) {
+      const digits = (doc || '').replace(/\D/g, '');
+      if (digits.length >= 5) {
+        return digits.slice(0, 5);
+      }
+      return digits || '---';
+    }
+      if (tipo === 'CNPJ' && digits.length === 14) {
+        return `${digits.slice(0, 2)}.***.***/${digits.slice(8, 12)}-**`;
+      }
+      return '***';
+    }
+
+    // ==================== MODAL QR CODE / LINK ====================
+    function openQRModal(id) {
+      const o = orders.find(item => item.id === id);
+      if (!o) return;
+      activeQROrder = o;
+
+      const baseUrl = window.location.href.split('#')[0];
+      const link = `${baseUrl}#os=${encodeURIComponent(o.numero_os)}`;
+
+      document.getElementById('qr-subtitle').textContent = `${o.numero_os} • ${o.cliente_nome}`;
+      document.getElementById('qr-link-input').value = link;
+      document.getElementById('label-os-num').textContent = o.numero_os;
+      document.getElementById('label-cliente').textContent = o.cliente_nome;
+      document.getElementById('label-doc').textContent = `${o.tipo_documento}: ${maskDocumentPublic(o.tipo_documento, o.documento)}`;
+      const localResumo = [
+        o.endereco,
+        o.bairro,
+        o.cidade ? (o.uf ? `${o.cidade}/${o.uf}` : o.cidade) : ''
+      ].filter(Boolean).join(' • ');
+      document.getElementById('label-endereco').textContent = localResumo;
+      document.getElementById('label-data').textContent = `Entrada: ${formatDate(o.data_entrada)}`;
+
+      const qrBox = document.getElementById('qrcode-box');
+      qrBox.innerHTML = '';
+
+      if (typeof QRCode !== 'undefined') {
+        new QRCode(qrBox, {
+          text: link,
+          width: 170,
+          height: 170,
+          colorDark: '#000000',
+          colorLight: '#ffffff',
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      } else {
+        // Fallback offline elegante em SVG
+        qrBox.innerHTML = `
+          <div class="w-[170px] h-[170px] flex flex-col items-center justify-center bg-gray-100 rounded-lg border border-gray-300 text-gray-600 p-2">
+            <p class="text-[11px] font-bold">QR Offline</p>
+            <p class="text-[10px] mt-1">Conecte à internet para gerar o QR gráfico.</p>
+          </div>
+        `;
+      }
+
+      document.getElementById('modal-qr').classList.remove('hidden');
+    }
+
+    function closeQRModal() {
+      document.getElementById('modal-qr').classList.add('hidden');
+    }
+
+    function copyQRLink() {
+      const input = document.getElementById('qr-link-input');
+      input.select();
+      try {
+        document.execCommand('copy');
+        showToast('Link copiado para a área de transferência!');
+      } catch (e) {
+        showToast('Selecione e copie o link manualmente.', 'error');
+      }
+    }
+
+    function sendWhatsAppLink() {
+      if (!activeQROrder) return;
+      const link = document.getElementById('qr-link-input').value;
+      const phoneDigits = (activeQROrder.telefone || '').replace(/\D/g, '');
+      const targetPhone = phoneDigits.length >= 10 ? `55${phoneDigits}` : WHATSAPP_OFICINA;
+      const text = encodeURIComponent(
+        `Olá ${activeQROrder.cliente_nome}! Acompanhe em tempo real o serviço da sua ${activeQROrder.numero_os} na MaqCenter Diesel pelo link:\n${link}`
+      );
+      window.open(`https://wa.me/${targetPhone}?text=${text}`, '_blank', 'noopener,noreferrer');
+    }
+
+    function previewAsClientFromQR() {
+      if (!activeQROrder) return;
+      currentPublicOrderId = activeQROrder.id;
+      closeQRModal();
+      switchMode('cliente');
+    }
+
+    // ==================== PORTAL DO CLIENTE ====================
+    function handlePublicLookup(event) {
+      event.preventDefault();
+      const osNum = document.getElementById('lookup-os-num').value.trim().toLowerCase();
+      const first5 = document.getElementById('lookup-doc-first5').value.replace(/\D/g, '');
+      const errBox = document.getElementById('lookup-error');
+
+      const found = orders.find(o => {
+        const docDigits = (o.documento || '').replace(/\D/g, '');
+        return o.numero_os.toLowerCase() === osNum && first5.length === 5 && docDigits.startsWith(first5);
+      });
+
+      if (!found) {
+        errBox.textContent = 'OS não encontrada ou os 5 primeiros dígitos do CPF/CNPJ não conferem.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      errBox.classList.add('hidden');
+      currentPublicOrderId = found.id;
+      renderPublicOS();
+      showToast(`Exibindo status da ${found.numero_os}`);
+    }
+
+    function renderPublicOS() {
+      const card = document.getElementById('public-os-card');
+      const o = orders.find(item => item.id === currentPublicOrderId);
+
+      if (!o) {
+        card.innerHTML = `<div class="bg-brand-panel border border-brand-border rounded-2xl p-8 text-center text-gray-400">Nenhuma OS selecionada para exibição.</div>`;
+        return;
+      }
+
+      const maskedDoc = maskDocumentPublic(o.tipo_documento, o.documento);
+      const stepAtual = STATUS_STEPS.find(s => s.id === o.status_etapa) || STATUS_STEPS[0];
+      const showBudget = o.valor_orcamento > 0 && o.status_etapa >= 3;
+      const waText = encodeURIComponent(`Olá MaqCenter Diesel! Gostaria de falar sobre a ${o.numero_os} (status: ${stepAtual.label}).`);
+
+      const renderCat = (title, items) => {
+        if (!items || items.length === 0) return '';
+        return `
+          <div class="bg-brand-dark/70 border border-brand-border rounded-xl p-3.5">
+            <h4 class="text-xs font-extrabold uppercase tracking-wider text-brand-gold mb-2">${title}</h4>
+            <div class="space-y-2">
+              ${items.map(it => `
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm border-b border-brand-border/50 last:border-0 pb-2 last:pb-0">
+                  <div>
+                    <p class="font-semibold text-white">${escapeHtml(it.nome)} <span class="text-brand-gold">×${it.quantidade}</span></p>
+                    ${it.codigo ? `<p class="text-[11px] text-gray-400 font-mono">Cód: ${escapeHtml(it.codigo)}</p>` : ''}
+                  </div>
+                  ${it.observacao ? `<span class="text-[11px] text-gray-400">${escapeHtml(it.observacao)}</span>` : ''}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      };
+
+      card.innerHTML = `
+        <div class="bg-brand-panel border border-brand-border rounded-2xl overflow-hidden shadow-2xl">
+          <!-- Cabeçalho da OS Pública -->
+          <div class="bg-gradient-to-r from-brand-card to-brand-panel border-b border-brand-border p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+              <span class="inline-block text-xs font-black tracking-wider bg-brand-gold text-brand-dark px-3 py-1 rounded-lg">
+                ${escapeHtml(o.numero_os)}
+              </span>
+              <h2 class="text-xl sm:text-2xl font-black text-white mt-2">Acompanhamento de Serviço</h2>
+              <p class="text-xs sm:text-sm text-gray-400 mt-1">
+                ${o.tipo_documento}: <span class="text-gray-200 font-mono font-semibold">${maskedDoc}</span>
+                • Entrada: <span class="text-gray-200">${formatDate(o.data_entrada)}</span>
+              </p>
+            </div>
+            <div class="sm:text-right">
+              <p class="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Status Atual</p>
+              <span class="inline-block mt-1 px-3 py-1.5 rounded-xl text-xs font-bold border ${stepAtual.color}">
+                ${stepAtual.label}
+              </span>
+            </div>
+          </div>
+
+          <div class="p-5 sm:p-6 space-y-6">
+            <!-- Valor do Orçamento (destaque a partir da etapa 3) -->
+            ${showBudget ? `
+              <div class="bg-emerald-500/10 border border-emerald-500/35 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                  <p class="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                    ${o.status_etapa === 3 ? 'Orçamento Aguardando Sua Aprovação' : 'Valor do Orçamento Aprovado'}
+                  </p>
+                  <p class="text-2xl sm:text-3xl font-black text-white mt-0.5">${formatCurrency(o.valor_orcamento)}</p>
+                </div>
+                <a href="https://wa.me/${WHATSAPP_OFICINA}?text=${encodeURIComponent(`Olá MaqCenter Diesel! Quero aprovar/tirar dúvida sobre o orçamento de ${formatCurrency(o.valor_orcamento)} da ${o.numero_os}.`)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm transition shadow-lg">
+                  ${o.status_etapa === 3 ? 'Aprovar pelo WhatsApp' : 'Falar sobre o Serviço'}
+                </a>
+              </div>
+            ` : ''}
+
+            <!-- Linha do Tempo das 5 Etapas -->
+            <div>
+              <h3 class="text-sm font-bold text-white mb-4">Andamento da Ordem de Serviço</h3>
+              <div class="space-y-3">
+                ${STATUS_STEPS.map(s => {
+                  const done = s.id < o.status_etapa || (o.status_etapa === 5 && s.id === 5);
+                  const current = s.id === o.status_etapa && o.status_etapa !== 5;
+                  return `
+                    <div class="flex items-start gap-3">
+                      <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-black shrink-0 border-2 ${
+                        done
+                          ? 'bg-emerald-500 text-brand-dark border-emerald-400'
+                          : current
+                          ? 'bg-brand-gold text-brand-dark border-amber-300 ring-4 ring-brand-gold/20'
+                          : 'bg-brand-dark text-gray-500 border-brand-border'
+                      }">
+                        ${done ? '✓' : s.id}
+                      </div>
+                      <div class="flex-1 pt-1">
+                        <p class="text-sm font-bold ${done ? 'text-emerald-300' : current ? 'text-brand-gold' : 'text-gray-500'}">
+                          ${s.label}
+                        </p>
+                        ${current ? `<p class="text-xs text-gray-400 mt-0.5">Etapa em andamento na oficina.</p>` : ''}
+                        ${done && s.id === 5 ? `<p class="text-xs text-emerald-400/90 mt-0.5">Seu material está pronto para retirada na MaqCenter Diesel!</p>` : ''}
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <!-- Lista de Peças/Materiais -->
+            <div class="space-y-3">
+              <h3 class="text-sm font-bold text-white">Materiais Vinculados à OS</h3>
+              ${renderCat('Injetores', o.itens?.injetores)}
+              ${renderCat('Bombas de Alta', o.itens?.bombas)}
+              ${renderCat('Outros (Common Rail, Canos, Sensores...)', o.itens?.outros)}
+            </div>
+
+            <!-- Botão Direto de WhatsApp -->
+            <div class="pt-3 border-t border-brand-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p class="text-xs text-gray-400">Dúvidas? Fale diretamente com nossa equipe técnica.</p>
+              <a href="https://wa.me/${WHATSAPP_OFICINA}?text=${waText}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-brand-gold hover:bg-brand-goldDark text-brand-dark font-extrabold text-sm transition">
+                WhatsApp: (31) 99903-2630
+              </a>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ==================== BACKUP JSON ====================
+    function exportBackupJSON() {
+      const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(orders, null, 2));
+      const a = document.createElement('a');
+      a.setAttribute('href', dataStr);
+      a.setAttribute('download', `maqcenter_diesel_backup_${new Date().toISOString().slice(0, 10)}.json`);
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast('Backup JSON exportado!');
+    }
+
+    function importBackupJSON(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (!Array.isArray(parsed)) throw new Error('Formato inválido');
+          orders = parsed;
+          persistOrders();
+          renderAll();
+          showToast(`Backup restaurado com ${orders.length} OS!`);
+        } catch (err) {
+          showToast('Arquivo JSON inválido.', 'error');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    // ==================== MODAL SUPABASE ====================
+    function openSupabaseModal() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SUPA_KEY) || '{}');
+        document.getElementById('supa-url').value = saved.url || '';
+        document.getElementById('supa-key').value = saved.key || '';
+      } catch (e) {}
+      document.getElementById('modal-supabase').classList.remove('hidden');
+    }
+
+    function closeSupabaseModal() {
+      document.getElementById('modal-supabase').classList.add('hidden');
+    }
+
+    function saveSupabaseConfig() {
+      const url = document.getElementById('supa-url').value.trim();
+      const key = document.getElementById('supa-key').value.trim();
+      localStorage.setItem(SUPA_KEY, JSON.stringify({ url, key }));
+      showToast('Credenciais salvas localmente para futura sincronização!');
+    }
+
+    function copySQL() {
+      const text = document.getElementById('supabase-sql').textContent;
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      showToast('SQL das tabelas copiado!');
+    }
+
+    // ==================== UTILITÁRIOS ====================
+    function formatCurrency(val) {
+      return Number(val || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function formatDate(iso) {
+      if (!iso) return '-';
+      const d = new Date(iso);
+      return d.toLocaleDateString('pt-BR');
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+  </script>
+</body>
+</html>
