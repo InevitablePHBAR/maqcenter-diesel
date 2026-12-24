@@ -1,20 +1,30 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, shell } = require('electron');
 const path = require('path');
 
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
-    height: 800,
-    minWidth: 1024,
-    minHeight: 650,
+    height: 820,
+    minWidth: 900,
+    minHeight: 600,
+    title: 'MaqCenter Diesel',
+    // Ícone MQ na barra de título e na barra de tarefas do Windows
+    icon: path.join(__dirname, 'build', 'icon.ico'),
     autoHideMenuBar: true,
+    backgroundColor: '#0b0d10',
     webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      contextIsolation: true
     }
   });
 
-  win.loadFile(path.join(__dirname, 'index.html'));
+  // Abre links externos (como WhatsApp) no navegador padrão do Windows
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
+  win.loadFile('index.html');
 }
 
 app.whenReady().then(() => {
